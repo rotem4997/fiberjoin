@@ -34,6 +34,8 @@ SIZES = {
     "2x0.6": dict(width=2.0, strip=0.6, block=0.75, max_shift=0.2),
 }
 MAX_GAP_MM = 1.55
+# A link must survive small moves of the strips, in pixels: along the cut, and back from it. The papyrus is the same.
+SHIFTS = ((-2, 0), (-1, 0), (1, 0), (2, 0), (0, 1), (0, 2))
 COVER = 0.7  # share of both strips that must lie on their own piece
 LAYERS, TILE = 28, 128
 
@@ -176,8 +178,10 @@ def surface_volume(xyz, per_node, level, ct_url, scale, cache, out, workers):
 
 
 def _test(job):
-    a, b, side, size, edge, centre, gap_mm = job
+    a, b, side, size, edge, centre, gap_mm, (along, back) = job
     segs, trace, ct = _STATE["segments"], _STATE["trace"], _STATE["ct"]
+    edge, centre = edge + (back if side in ("above", "left") else -back), centre + along
+    gap_mm += back * trace.px_mm
     row = dict(source=a, target=b, side=side, size=size, edge=edge, centre=centre, gap_mm=round(gap_mm, 2))
     try:
         r = match(trace, edge, centre, side, gap_mm, [*segs, trace], replace(Params(), **SIZES[size]), ct=ct)
@@ -204,7 +208,8 @@ def together(one, two, own="trace"):
 
 def decide(tests):
     """join: at one strip size both pieces lead to each other, and no confident test points elsewhere.
-    likely: not so, but two opposite tests do when their evidence is averaged. These are less certain."""
+    likely: not so, but two opposite tests do when their evidence is averaged. These are less certain.
+    rejoin() repeats the tests of both with the strips moved a little, and calls those that do not hold unstable."""
     sure = [t for t in tests if t.get("verdict") == "match"]
     yes = any(len({t["source"] for t in sure if t["same"] and t["size"] == size}) == 2 for size in SIZES)
     no = any(not t["same"] for t in sure)
@@ -216,6 +221,12 @@ def decide(tests):
     back = {"below": "above", "right": "left"}
     pairs = ((t, u) for t in ran for u in ran if back.get(t["side"]) == u["side"] and t["size"] == u["size"] and t["source"] == u["target"])
     return "likely" if any(together(t, u) for t, u in pairs) else "unsure"
+
+
+def holds(first, repeats):
+    """In how many repeats with moved strips does a link come out at least as strong as it did at first?"""
+    enough = ("join",) if first == "join" else ("join", "likely")
+    return sum(d in enough for d in repeats)
 
 
 def join_points(trace, labels, a, b, node_mm, n=8):
@@ -277,17 +288,26 @@ def rejoin(trace_path, folder, segments, voxel_um, level, ct_url, ct_scale, cach
             jobs.append((names[a - 1], names[b - 1], side, size, int((edge + 0.5) * trace.per_node),
                          int((centre + 0.5) * trace.per_node), gap * node_mm))
     _STATE.update(segments=segments, trace=trace, ct=CT(ct_url, ct_scale))
+    pairs, moved = {}, {}
     with ProcessPoolExecutor(workers) as pool:
-        tests = list(pool.map(_test, jobs))
-    pairs = {}
-    for t in tests:
-        pairs.setdefault(tuple(sorted((t["source"], t["target"]))), []).append(t)
+        for t in pool.map(_test, [(*j, (0, 0)) for j in jobs]):
+            pairs.setdefault(tuple(sorted((t["source"], t["target"]))), []).append(t)
+        first = {k: decide(ts) for k, ts in pairs.items()}
+        again = [(k, m, j) for m in SHIFTS for j in jobs if first[k := tuple(sorted(j[:2]))] in ("join", "likely")]
+        for (k, m, _), t in zip(again, pool.map(_test, [(*j, m) for _, m, j in again])):
+            moved.setdefault(k, {}).setdefault(m, []).append(t)
     whole = np.where((labels[1:, 1:] == labels[:-1, :-1]) & (labels[1:, :-1] == labels[:-1, 1:]) & (labels[1:, 1:] == labels[1:, :-1]),
                      labels[1:, 1:], 0)  # cells whose four corners are in one piece
     area = np.bincount(whole.ravel(), minlength=len(names) + 1)[1:] * node_mm**2 / 100
     rows, links = [], {"join": [], "likely": []}
     for (a, b), ts in sorted(pairs.items()):
-        row = dict(pieces=[a, b], decision=decide(ts))
+        row = dict(pieces=[a, b], decision=first[a, b])
+        if row["decision"] in links:
+            repeats = {f"{along},{back}": decide(r) for (along, back), r in moved[a, b].items()}
+            n = holds(row["decision"], repeats.values())
+            row.update(held_when_moved=f"{n}/{len(repeats)}", when_moved=repeats)
+            if n < len(repeats):
+                row.update(decision="unstable", before_moving=row["decision"])
         if row["decision"] in links:
             ran = [t for t in ts if "verdict" in t]
             good = [t for t in ran if t["verdict"] == "match" and t["same"]]

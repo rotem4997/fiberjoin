@@ -483,7 +483,7 @@
     1401.3
    ],
    "extension_right": true,
-   "both_right": true,
+   "both_right": false,
    "both_sure": false,
    "both_false_alarm": false
   },
@@ -1199,7 +1199,7 @@
     721.5
    ],
    "extension_right": false,
-   "both_right": false,
+   "both_right": true,
    "both_sure": false,
    "both_false_alarm": false
   },

@@ -9,8 +9,8 @@
    "fibre_false_alarms": "0/44",
    "extension_right": "24/44",
    "both_right": "33/44",
-   "both_right_when_match": "2/2",
-   "both_false_alarms": "0/44",
+   "both_right_when_match": "10/11",
+   "both_false_alarms": "1/44",
    "median_air": 0.035
   }
  ],
@@ -144,7 +144,7 @@
    ],
    "extension_right": true,
    "both_right": true,
-   "both_sure": false,
+   "both_sure": true,
    "both_false_alarm": false
   },
   {
@@ -211,7 +211,7 @@
     1708.3
    ],
    "extension_right": true,
-   "both_right": true,
+   "both_right": false,
    "both_sure": false,
    "both_false_alarm": false
   },
@@ -324,7 +324,7 @@
    ],
    "extension_right": false,
    "both_right": true,
-   "both_sure": false,
+   "both_sure": true,
    "both_false_alarm": false
   },
   {
@@ -528,8 +528,8 @@
    ],
    "extension_right": false,
    "both_right": false,
-   "both_sure": false,
-   "both_false_alarm": false
+   "both_sure": true,
+   "both_false_alarm": true
   },
   {
    "source": "w041",
@@ -871,7 +871,7 @@
     924.0
    ],
    "extension_right": false,
-   "both_right": false,
+   "both_right": true,
    "both_sure": false,
    "both_false_alarm": false
   },
@@ -940,7 +940,7 @@
    ],
    "extension_right": true,
    "both_right": true,
-   "both_sure": false,
+   "both_sure": true,
    "both_false_alarm": false
   },
   {
@@ -1104,7 +1104,7 @@
    ],
    "extension_right": false,
    "both_right": true,
-   "both_sure": false,
+   "both_sure": true,
    "both_false_alarm": false
   },
   {
@@ -1239,7 +1239,7 @@
     923.2
    ],
    "extension_right": true,
-   "both_right": true,
+   "both_right": false,
    "both_sure": false,
    "both_false_alarm": false
   },
@@ -1308,7 +1308,7 @@
    ],
    "extension_right": true,
    "both_right": true,
-   "both_sure": false,
+   "both_sure": true,
    "both_false_alarm": false
   },
   {
@@ -1500,7 +1500,7 @@
    ],
    "extension_right": false,
    "both_right": true,
-   "both_sure": false,
+   "both_sure": true,
    "both_false_alarm": false
   },
   {
@@ -1884,7 +1884,7 @@
    ],
    "extension_right": true,
    "both_right": true,
-   "both_sure": false,
+   "both_sure": true,
    "both_false_alarm": false
   },
   {
@@ -2000,7 +2000,7 @@
    ],
    "extension_right": false,
    "both_right": true,
-   "both_sure": false,
+   "both_sure": true,
    "both_false_alarm": false
   },
   {
@@ -2543,7 +2543,7 @@
     942.5
    ],
    "extension_right": false,
-   "both_right": false,
+   "both_right": true,
    "both_sure": false,
    "both_false_alarm": false
   },

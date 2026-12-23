@@ -9,7 +9,7 @@ from fiberjoin.cli import main
 from fiberjoin.core import Params, combine, fit_weights, rank
 from fiberjoin.extend import CT, extend
 from fiberjoin.match import match, match_largest, point_collections
-from fiberjoin.pieces import Renderer, decide, facing, find_pieces, groups, join_points, label_nodes, point_file
+from fiberjoin.pieces import Renderer, decide, facing, find_pieces, groups, holds, join_points, label_nodes, point_file
 from fiberjoin.segment import SIDES, Segment
 
 H, W, NODE = 900, 1600, 10
@@ -211,6 +211,11 @@ def test_pieces_join_only_when_both_sides_agree():
     assert decide([one("a", same=False)]) == "other sheet"
     assert decide([dict(source="a", target="b", size="3x1", error="x")]) == "not testable"
     assert groups("abcd", [("a", "b"), ("b", "d")]) == [["a", "b", "d"]]
+
+
+def test_a_link_holds_only_if_it_comes_out_as_strong_again():
+    assert holds("join", ["join", "likely", "unsure", "conflict"]) == 1
+    assert holds("likely", ["join", "likely", "unsure", "conflict"]) == 2
 
 
 def test_cut_trace_from_folder_to_points(vertical, tmp_path):

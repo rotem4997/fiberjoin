@@ -1,0 +1,3 @@
+- `moved_strips_PHerc0139.json`: what `pieces` says about a cut at `first`, and again with the strips moved. The keys of `when_moved` are pixels along the cut and back from it. For w024 to w035 only the 86 cuts first called `join` or `likely` were repeated; for the trace in 54 pieces, all 53 that could be tested. `turns`: see `../0.4.0/`.
+
+Also in 0.5.0: in the hidden-gap files `../fit_*.json` and `../fresh_*.json` the `both_` fields and their summary were computed again from the stored scores with the released rule. Several files still held the answers of an earlier fit. The README tables were right and do not change.

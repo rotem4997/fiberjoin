@@ -209,6 +209,8 @@ def run_pieces(args):
     for r in report["pairs"]:
         if r["decision"] in links:
             print(r["decision"], *r["pieces"], f"({r['tests_that_match']} tests)")
+        elif r["decision"] == "unstable":
+            print("unstable", *r["pieces"], f"({r['before_moving']} at first, held in {r['held_when_moved']} repeats)")
     count = {}
     for r in report["pairs"]:
         count[r["decision"]] = count.get(r["decision"], 0) + 1

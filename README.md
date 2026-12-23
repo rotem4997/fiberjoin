@@ -11,7 +11,7 @@ Two commands:
 - `fiberjoin match`: which wrap continues this one across a gap or a tear?
 - `fiberjoin pieces`: a sheet-switch checker such as [OneSheet](https://github.com/praysimanjuntak/onesheet) cut this trace; which pieces still belong together?
 
-Status: 0.4.0, a research prototype.
+Status: 0.5.0, a research prototype.
 
 ## Results
 
@@ -87,6 +87,21 @@ The same test on wraps w024 to w035, with every rule fixed beforehand: 191 cuts.
 - With the true wrap and its look-alikes hidden, neither answer linked anything to another wrap. On the six wraps above, which were used to choose the `likely` rule, it did so at 2 of 481 places, and `join` at none.
 
 ![The five disputed joins: scan slices, the trace and the turns](docs/disputed-joins.jpg)
+
+### Does a join hold when the input moves?
+
+New in 0.5.0. A join that depends on one pixel should not be trusted, so `pieces` now repeats every `join` and `likely` six times with the strips moved: 1 and 2 pixels each way along the cut, and 1 and 2 pixels back from it (a pixel is about 19 um). The papyrus is the same each time. A link that comes out weaker in any repeat is called `unstable` and is not written. This rule was set before the results were seen.
+
+| w024 to w035 | at first | hold in all six | of these, disputed by the unrolling |
+|---|---|---|---|
+| `join` | 65 | **49** | 3 |
+| `likely` | 21 | **15** | 1 |
+
+- The repeats tell something new: joins that held in five of the moves also held in the sixth in 294 of 300 cases. The others did in 51 of 90.
+- A fifth disputed join, w033 37|43, held in only one of six. It was already the least certain of the four that seemed right.
+- On the trace in 54 pieces, 10 of 12 joins hold. Two that were known to come and go, 12 with 44 (`join`) and 12 with 51 (`likely`), are both caught. One of the 11 that had held in three runs, 12 with 46, fell to `likely` in one repeat and is now `unstable` too.
+- Stable does not mean right: a wrong link can be stable as well. No link shown to be wrong was among these, so this test cannot say how many wrong ones the repeats would catch.
+- It costs time: about seven times the tests for each linked pair.
 
 ### Version 0.2.0: hidden gaps and the first tears
 
@@ -171,8 +186,9 @@ It prints the ranked candidates, `confidence`, `none_of_these` (the chance that 
 
 `segments.json` lists the neighbouring wraps and the scan, as above, with the scan at level 0. The trace must be the mesh before it was cut. If it has no surface volume, one is built from the scan in `--work` and kept for the next run. Each pair of pieces gets one answer:
 
-- `join`: both sides agree at one width and no confident test disagrees. Only these go into `--points`.
+- `join`: both sides agree at one width and no confident test disagrees. Only these go into `--points`, if they also hold in the repeats.
 - `likely`: not so, but the evidence of two opposite tests, averaged, points to the trace itself. Less certain; written only if you ask, to its own file, with `--likely likely.json`.
+- `unstable`: a `join` or `likely` that did not hold when the strips were moved by a pixel or two. Written nowhere but in the report, with what each repeat said.
 - `unsure`, `other sheet` (a confident test led to another wrap) or `conflict` (both).
 - `not testable`: too little surface.
 
