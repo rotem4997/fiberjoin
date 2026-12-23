@@ -71,7 +71,7 @@ AndreasHad04 published [all 108 turns of PHerc0139](https://github.com/AndreasHa
 
 ### Twelve more cut traces
 
-The same test on wraps w024 to w035, with every rule fixed beforehand: 191 cuts. Here the count is per cut, with the answers `pieces` gives. `likely` is new in 0.4.0: a second, weaker answer, kept apart from `join`.
+The same test on wraps w024 to w035, with every rule fixed beforehand: 191 cuts. These are the answers of 0.5.0 as a separate script computed them; for the tool's own answers see [0.6.0](#wrong-joins-in-050-and-the-guards-of-060). Here the count is per cut, with the answers `pieces` gives. `likely` is new in 0.4.0: a second, weaker answer, kept apart from `join`.
 
 | answer | sides on the same sheet | sides on different sheets | not clear |
 |---|---|---|---|
@@ -96,13 +96,13 @@ This is the test that matters most, so its last run used twelve wraps never used
 
 | | tested | `join` | `likely` |
 |---|---|---|---|
-| right cuts | 180 | 69 (58 after the repeats) | 19 (15) |
+| right cuts | 180 | 69 (59 after the repeats) | 17 (14) |
 | wrong cuts, all wraps in the list | 438 | **0** | **0** |
 | wrong cuts, the true wraps missing from the list | 438 | **0** | **0** |
 
-- It joins about a third of the cuts that should be joined (58 of 180) and says nothing about most of the others.
+- It joins about a third of the cuts that should be joined (59 of 180) and says nothing about most of the others.
 - None of 438 does not mean never: a true rate of about 0.7% could still give this result, and more if the places are not independent. They are not, since each cut gives up to four wrong ones.
-- Do the repeats described below remove wrong links? At the released limit there were none to remove. With the limit lowered to 0.5 and the true wraps missing, 6 of 13 wrong joins survived the repeats, against 85 of 96 right ones. At 0.65 it was 1 of 5 against 78 of 92. So they catch about half or more, at the price of 1 right join in 6 to 9. The numbers of wrong joins are small.
+- Do the repeats described below remove wrong links? At the released limit there were none to remove. With the limit lowered to 0.5 and the true wraps missing, 6 of 13 wrong joins survived the repeats, against 84 of 95 right ones. At 0.65 it was 1 of 5 against 75 of 92. So they catch about half or more, at the price of 1 right join in 5 to 9. The numbers of wrong joins are small.
 - A trial run on w024 to w035 found an error in the `likely` rule of 0.4.0. A wrap that lay with the trace on one side of the cut was counted as the trace on both. At a real change of sheet this could link the pieces: up to 7 of 160 wrong cuts, depending on how ties fall. Corrected in 0.5.0, it is 0 of 160, with no right link lost. `join` was not affected. If you used `--likely` in 0.4.0, run it again.
 - This was measured with 0.5.0 on real cuts in PHerc0139 only. At other places, in three scrolls, 0.5.0 did make wrong joins: see the next section.
 - "Right" is the official trace. Changes of sheet inside crushed papyrus, with less than 80 um between the wraps, are not covered.
@@ -120,18 +120,22 @@ The final test used new places in three scrolls, with everything fixed beforehan
 
 | new places | tested | 0.5.0 `join` | 0.6.0 `join` |
 |---|---|---|---|
-| right cuts, PHerc0139 | 144 | 41 | **39** |
-| right cuts, PHerc0172 | 132 | 13 | **28** |
-| right cuts, PHerc1667 | 154 | 11 | **11** |
-| wrong cuts, all wraps in the list | 1,341 | 2 | **0** |
+| right cuts, PHerc0139 | 144 | 39 | **38** |
+| right cuts, PHerc0172 | 132 | 13 | **27** |
+| right cuts, PHerc1667 | 154 | 11 | **10** |
+| wrong cuts, all wraps in the list | 1,341 | 1 | **0** |
 | the same, the true wraps missing | 1,341 | 2 | **1** |
-| wrong cuts, wraps under 47 um apart, all in the list | 233 | 52 | **0** |
+| wrong cuts, wraps under 47 um apart, all in the list | 233 | 48 | **0** |
 | the same, the true wraps missing | 233 | 29 | **34** |
 
 - 0.6.0 wrote no wrong `likely` link in this test. 0.5.0 wrote 2 where the wraps are at least 47 um apart.
 - **The test did not quite meet its own condition**, which was no wrong join at all. The one left is w086 to w087 in PHerc0172, in a crushed fold. Neither the scan nor the fibres support the official trace there (45 to 90 um off, fibres at chance), so it may be the trace that changes sheet, but slices of the scan did not settle it. 0.5.0 makes the same join.
-- **Not solved:** where two wraps nearly touch and the true one is not in the list, it still joins to the neighbour. The last row counts these; the traces lie on one sheet there or almost, and the official traces cannot tell which is right. List every wrap you have.
-- On the 191 cuts of w024 to w035, used to choose the 15 um, 53 joins hold instead of 49. By the separate unrolling 51 of them are right, 2 unclear and none wrong. On the 54 pieces, 12 instead of 10, all 12 on one sheet of that unrolling.
+- The gain in right joins, 75 against 63, comes from PHerc0172 alone. In the other two scrolls 0.6.0 joins one fewer than 0.5.0.
+- **The last row:** in 31 of its 34 joins the two official traces lie within 47 um of each other on both sides of the cut, so they probably follow one sheet and the join is probably not an error. The other 3 are among 107 cuts where the traces do part, and there it may join to the neighbour. List every wrap you have.
+- On the 191 cuts of w024 to w035, used to choose the 15 um, 0.6.0 itself gives 49 joins that hold and 6 `likely`. By the separate unrolling the joins are 45 right, 3 unclear and 1 on different sheets (w034 57|72, crushed); the 6 `likely` are right. On the 54 pieces, 12 joins hold instead of 10, all 12 on one sheet of that unrolling.
+- **Corrected after the release.** The counts on this page first came from a separate script, which decides a little differently from `pieces` whether another wrap lies on the trace. They are now counted by the tool's own rule. The table above first said 78 right joins for 0.6.0 and 65 for 0.5.0 (now 75 and 63), and 2 and 52 wrong ones for 0.5.0 (now 1 and 48). In the 0.5.0 test with 438 wrong cuts there are still no wrong links, 59 right joins hold instead of 58, and the right `likely` links went from 19 (15 after the repeats) to 17 (14). For w024 to w035 it said 53 joins, 51 right, 2 unclear and none wrong.
+- The sections on 0.4.0 and 0.5.0 still show the first count for w024 to w035. By the tool's rule 8 of those 191 first answers of 0.5.0 change: 63 `join` instead of 65, and one of them, w033 14|16, is a real change of sheet. 0.6.0 calls that one `unstable`.
+- A wrong cut is put together from two tests, not run as one trace. As a check, traces really put together this way at 4 of the wrong cuts were run through the installed 0.6.0. Three gave the same answer as the count. At w086 to w087, the one wrong join left, it said `unsure`, but it had chosen another place and gap there, so we still count it as wrong.
 - This rule is the fourth. The first two failed their tests, and the third passed but refused many right joins (36 on w024 to w035). "Wrong" is by the official traces, which are sometimes wrong themselves, and the places are not independent. The numbers in the other sections are those of the version named there.
 
 [All cuts and the fixed rules](results/0.6.0/).
