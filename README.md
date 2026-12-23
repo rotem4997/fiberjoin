@@ -11,7 +11,7 @@ Two commands:
 - `fiberjoin match`: which wrap continues this one across a gap or a tear?
 - `fiberjoin pieces`: a sheet-switch checker such as [OneSheet](https://github.com/praysimanjuntak/onesheet) cut this trace; which pieces still belong together?
 
-Status: 0.5.0, a research prototype.
+Status: 0.6.0, a research prototype. If you joined pieces with 0.5.0 or earlier in a scroll other than PHerc0139, run them again: see [below](#wrong-joins-in-050-and-the-guards-of-060).
 
 ## Results
 
@@ -104,7 +104,35 @@ This is the test that matters most, so its last run used twelve wraps never used
 - None of 438 does not mean never: a true rate of about 0.7% could still give this result, and more if the places are not independent. They are not, since each cut gives up to four wrong ones.
 - Do the repeats described below remove wrong links? At the released limit there were none to remove. With the limit lowered to 0.5 and the true wraps missing, 6 of 13 wrong joins survived the repeats, against 85 of 96 right ones. At 0.65 it was 1 of 5 against 78 of 92. So they catch about half or more, at the price of 1 right join in 6 to 9. The numbers of wrong joins are small.
 - A trial run on w024 to w035 found an error in the `likely` rule of 0.4.0. A wrap that lay with the trace on one side of the cut was counted as the trace on both. At a real change of sheet this could link the pieces: up to 7 of 160 wrong cuts, depending on how ties fall. Corrected in 0.5.0, it is 0 of 160, with no right link lost. `join` was not affected. If you used `--likely` in 0.4.0, run it again.
-- "Right" is the official trace, in one scroll. Changes of sheet inside crushed papyrus, with less than 80 um between the wraps, are not covered.
+- This was measured with 0.5.0, in PHerc0139 only. In two other scrolls 0.5.0 did make wrong joins: see the next section.
+- "Right" is the official trace. Changes of sheet inside crushed papyrus, with less than 80 um between the wraps, are not covered.
+
+### Wrong joins in 0.5.0, and the guards of 0.6.0
+
+The same kind of test in PHerc0172 and PHerc1667 found wrong joins that 0.5.0 makes and its repeats do not catch. Of 1,196 wrong cuts there with the two wraps at least 47 um apart, it joined 3 with all wraps in the list and 4 with the true wrap missing. Two things were behind them:
+
+- The listed wraps overlap or cross at the cut, so the list itself is unreliable there.
+- The scan leads far from the trace, 60 to 125 um, and the fibres agree with the neighbouring sheet. Sheets are about 100 um apart.
+
+`pieces` now says `unsure` in both cases: when the listed wraps that lie with the trace differ between the two sides or are more than one, and when the scan leads 50 um or more from the trace. It also joins one new kind of cut, however weak the fibres: the scan leads straight to the other piece from both sides (under 35 um) and no other wrap is within 60 um.
+
+The final test used new places in the same two scrolls, with everything fixed beforehand. Only joins that hold in all six repeats are counted:
+
+| new places | tested | 0.5.0 `join` | 0.6.0 `join` | 0.6.0 `likely` |
+|---|---|---|---|---|
+| right cuts, PHerc0172 | 131 | 27 | **39** | 1 |
+| right cuts, PHerc1667 | 231 | 19 | **16** | 0 |
+| wrong cuts, all wraps in the list | 1,197 | 0 | **0** | 0 |
+| the same, the true wraps missing | 1,197 | 0 | **0** | 0 |
+| wrong cuts, wraps under 47 um apart, all in the list | 129 | 15 | **0** | 0 |
+| the same, the true wraps missing | 129 | 0 | **7** | 1 |
+
+- At these new places 0.5.0 made no wrong join in the clear rows either (2 wrong `likely`). So the test shows that the new rule joins safely there, but the proof that the guards are needed comes from the earlier places, on which they were chosen.
+- **Not solved:** where two wraps nearly touch and the true one is not in the list, it can join to the neighbour. The last row counts these; the traces lie on one sheet there or almost, and the official traces cannot tell which is right. List every wrap you have.
+- The guards cost right joins too. On the 191 cuts of w024 to w035, 36 joins hold instead of 49: 27 are lost and 14 are new. By the separate unrolling 24 of the 27 lost ones were right, 2 are unclear and 1 is the disputed w034 57|72. So where the wraps in the list are good, 0.6.0 can join less than 0.5.0; it prefers to say that it does not know. On the 54 pieces, 10 instead of 11: 12 with 43 and 12 with 45 are no longer joined, although the separate unrolling supports them, and 12 with 19 is new. The numbers in the other sections are those of the version named there.
+- This was the third attempt: two earlier versions of the rule failed their own test. Zero of 1,197 is still not never; the places are not independent. "Wrong" is by the official traces, which are sometimes wrong themselves.
+
+[All cuts and the fixed rules](results/0.6.0/).
 
 ### Does a join hold when the input moves?
 
@@ -220,7 +248,7 @@ It prints the ranked candidates, `confidence`, `none_of_these` (the chance that 
 
 `segments.json` lists the neighbouring wraps and the scan, as above, with the scan at level 0. The trace must be the mesh before it was cut. If it has no surface volume, one is built from the scan in `--work` and kept for the next run. Each pair of pieces gets one answer:
 
-- `join`: both sides agree at one width and no confident test disagrees. Only these go into `--points`, if they also hold in the repeats.
+- `join`: both sides agree at one width and no confident test disagrees, or the scan leads straight from each piece to the other with no other wrap near. Never where the listed wraps overlap or the scan leads 50 um or more from the trace. Only these go into `--points`, if they also hold in the repeats.
 - `likely`: not so, but the evidence of two opposite tests, averaged, points to the trace itself. Less certain; written only if you ask, to its own file, with `--likely likely.json`.
 - `unstable`: a `join` or `likely` that did not hold when the strips were moved by a pixel or two. Written nowhere but in the report, with what each repeat said.
 - `unsure`, `other sheet` (a confident test led to another wrap) or `conflict` (both).

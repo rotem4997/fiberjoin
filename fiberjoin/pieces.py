@@ -193,6 +193,7 @@ def _test(job):
     return {**row, "verdict": r["verdict"], "confidence": r["confidence"], "winner": r["order"][0],
             "same": r["order"][0] == trace.name or trace.name in r["same_place"],
             "strength": own["strength"], "from_extension_um": own["from_extension_um"], "same_place": r["same_place"],
+            "touches": own["touches"],
             "candidates": {c["name"]: [c["strength"], c["from_extension_um"]] for c in r["candidates"]}}
 
 
@@ -244,12 +245,12 @@ def led_both_ways(tests):
 
 def wraps_overlap(tests):
     """Do the listed wraps disagree about which of them the trace lies on? On one sheet the trace has at most one listed
-    wrap with it, the same on both sides. Otherwise it changes from one to another at the cut, or two listed wraps lie on
-    each other there and one of them is wrong. Either way the list cannot be trusted at this place."""
+    wrap right on it (TOUCH_UM), the same on both sides. Otherwise it changes from one to another at the cut, or two
+    listed wraps lie on each other there and one of them is wrong. Either way the list cannot be trusted at this place."""
     with_trace = {}
     for t in tests:
         if t.get("same"):
-            with_trace.setdefault(t["source"], set()).update({t.get("winner", "trace"), *t["same_place"]} - {"trace"})
+            with_trace.setdefault(t["source"], set()).update(t.get("touches", ()))
     sides = list(with_trace.values())
     return any(len(s) > 1 for s in sides) or any(s != sides[0] for s in sides)
 

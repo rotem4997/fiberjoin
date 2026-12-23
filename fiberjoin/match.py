@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from .core import (MIN_CONFIDENCE, SAME_UM, WEAK_FIBRES, WEIGHTS, WEIGHTS_TWO, Params, above_chance, chance_scales, chance_scores, combine,
+from .core import (MIN_CONFIDENCE, SAME_UM, TOUCH_UM, WEAK_FIBRES, WEIGHTS, WEIGHTS_TWO, Params, above_chance, chance_scales, chance_scores, combine,
                    compare, compare_scales, describe, describe_scales, rank, self_strength)
 from .extend import extend
 from .segment import View
@@ -157,14 +157,18 @@ def _weigh(out, detail, names, strength, source, edge, centre, side, gap_mm, can
     prob = combine(strength, apart, WEIGHTS_TWO if p.second else WEIGHTS)
     best = sorted(range(len(names)), key=lambda k: -prob[k])
     order = [names[k] for k in best]
-    landing = np.array([two for _, two in detail[order[0]]["links"]])
-    if len(landing):
-        out["same_place"] = [n for n in order[1:] if np.median(segs[n].distance(landing)) * source.voxel_um <= SAME_UM]
+
+    def beside(name, limit):
+        landing = np.array([two for _, two in detail[name]["links"]])
+        return [n for n in order if n != name and np.median(segs[n].distance(landing)) * source.voxel_um <= limit] if len(landing) else []
+
+    out["same_place"] = beside(order[0], SAME_UM)
     sure = float(sum(prob[k] for k in best if names[k] in [order[0], *out["same_place"]]))
     out.update(order=order, confidence=round(sure, 3), none_of_these=round(float(prob[-1]), 3), extension="followed",
                verdict="match" if sure >= MIN_CONFIDENCE else "unsure", links=detail[order[0]]["links"],
                candidates=[{"name": names[k], "score": detail[names[k]]["score"], "strength": round(float(strength[k]), 2),
-                            "from_extension_um": round(apart[k], 1), "probability": round(float(prob[k]), 4)} for k in best])
+                            "from_extension_um": round(apart[k], 1), "probability": round(float(prob[k]), 4),
+                            "touches": beside(names[k], TOUCH_UM)} for k in best])
 
 
 def point_collections(results, scale=1.0):

@@ -227,6 +227,7 @@ WEIGHTS = (0.973, 1.866, -7.716)
 # The same for the average of both readings, fitted on 401 gaps and tears in four scrolls; see README.
 WEIGHTS_TWO = (1.095, 1.746, -7.86)
 SAME_UM = 47.0  # two surfaces closer than this cannot be told apart
+TOUCH_UM = 15.0  # and closer than this, about two voxels, they lie on each other
 MIN_CONFIDENCE = 0.8
 
 

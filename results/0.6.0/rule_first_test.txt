@@ -1,0 +1,7 @@
+Frozen 2026-12-23 before any answer on PHerc0172 cuts was computed.
+Rule: decide() with led_both_ways() (35 / 50 / 60 um, average log odds above 0), chosen on w024-w039, w050, w053-w059 of PHerc0139. A join counts as written only if it holds in all six moves.
+Fresh data: PHerc0172, all wraps w052-w095: this scroll was never used for cuts. Up to 5 cuts per wrap, shaped like the real OneSheet cuts of PHerc0139 (180 templates: direction, strip sizes, gap), even numbers at random places, odd ones at the emptiest of 12 places.
+Right cut: both pieces on one official wrap. Wrong cut: the trace runs on along the next or previous wrap, tested with the true wrap listed and hidden.
+Main counts: right cuts joined and stable, 0.5.0 against the new rule; wrong cuts (wraps 47 um apart or more) joined and stable.
+The rule passes if no wrong cut is written, apart from places where the official trace itself lies nearer to another wrap than to its own continuation (these are listed and looked at), and it writes more right joins than 0.5.0.
+Reported apart: wraps less than 47 um apart (touching), where the answer key cannot tell.

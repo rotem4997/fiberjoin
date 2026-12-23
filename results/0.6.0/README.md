@@ -1,0 +1,3 @@
+- `right_and_wrong_cuts.json`: every right and wrong cut in three scrolls, with the answers of 0.5.0 and 0.6.0. An answer is `unstable` when it did not hold with the strips moved. `wraps_apart_um`: how near the two wraps come to each other at the cut; below 47 um the official traces cannot tell right from wrong. `places`: the rule was chosen on some and tried once on the others.
+- `rule_first_test.txt`, `rule_second_test.txt`, `rule_final_test.txt`: what was fixed before each test. The first two did not meet their own condition, and each led to one of the two guards.
+- In PHerc0172 and PHerc1667 the cuts are made by us at places inside the official wraps, with the shapes and gaps of real OneSheet cuts of PHerc0139.

@@ -1,0 +1,7 @@
+Frozen 2026-12-23, after the first test on PHerc0172 (plan2) and before any answer on the places below.
+Changed since plan2: wraps_overlap(). No join or likely where the listed wraps that lie with the trace are more than one, or differ between the two sides. Thresholds of led_both_ways() unchanged.
+Why: plan2 failed its own condition. One cut, w077 at w076, was written against the answer key, by 0.5.0 as well. The official w077 lies within 2 um of the official w075 up to that gap and leaves it there, so the key contradicts itself at that place.
+Fresh data: PHerc1667 w028-w041 (never used for cuts), 12 cuts per wrap, seed 8; PHerc0172 at new places, 3 cuts per wrap, seed 8. Same shapes as before.
+Answer key: a cut is counted only if no other official wrap lies within 47 um of the official trace on either side of it. Where one does, the key contradicts itself; those cuts are reported apart.
+Main counts, by scroll: right cuts written (join and all six moves hold), 0.5.0 against the new rule. Wrong cuts written, true wrap listed and hidden, wraps at least 47 um apart.
+Pass: no wrong cut written on a consistent key, and more right joins written than 0.5.0 in both scrolls together. Any wrong one is reported and looked at.

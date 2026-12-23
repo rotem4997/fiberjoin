@@ -1,0 +1,8 @@
+Frozen 2026-12-23 before any answer in q0172.out was looked at (only its line count) and before the cuts k1667b.json were built.
+plan3 on PHerc1667 failed its own condition: with the true wrap missing from the list, 2 wrong joins held in all moves (w033 at w034, w038 at w039), both made by 0.5.0 too. With all wraps listed: 0 new rule, 2 for 0.5.0.
+What they have in common: the scan leads 62-125 um from the trace, and the fibres carry the join. Two sheets are about 100 um apart, so the fibres can match the neighbour.
+Added: off_the_trace(). No join or likely unless from both pieces the median distance is under 50 um (the constant already in led_both_ways). Chosen on used data: PHerc0139, PHerc0172 (plan2), PHerc1667 (plan3).
+Fresh data: k0172.json (plan3, 132 cuts, seed 8) and k1667b.json (PHerc1667 at new places, 20 cuts per wrap, seed 9). Both scrolls have been used, the places have not.
+Same counts as plan3. Main: wraps at least 47 um apart, all wrong cuts, true wrap listed and hidden, answer key consistent or not.
+Pass: no wrong cut written, and at least as many right joins as 0.5.0 in the two sets together. Any wrong one is reported and looked at.
+Wraps closer than 47 um are counted apart: the two traces lie on the same sheet there or nearly so, and the key cannot tell.
