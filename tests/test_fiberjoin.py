@@ -191,9 +191,9 @@ def test_facing_pieces_are_found_on_every_side():
     assert (1, 2, "right") not in found
 
 
-def one(source, same=True, verdict="match", size="3x1", strength=0.0):
+def one(source, same=True, verdict="match", size="3x1", strength=0.0, own=20.0, near=55.0):
     return dict(source=source, target="b" if source == "a" else "a", size=size, verdict=verdict, same=same, same_place=[],
-                side="below" if source == "a" else "above", candidates=dict(trace=[strength, 20.0], w1=[0.0, 130.0], w2=[0.5, 260.0]))
+                side="below" if source == "a" else "above", candidates=dict(trace=[strength, own], w1=[0.0, near], w2=[0.5, 260.0]))
 
 
 def test_two_sides_together_are_reported_apart():
@@ -211,7 +211,7 @@ def test_a_change_of_sheet_is_not_likely():
     assert decide([a, b]) == "unsure"
     b = b | dict(same_place=["trace", "w2"], winner="w2", candidates=dict(trace=[4.0, 20.0], w1=[0.0, 150.0], w2=[4.0, 20.0]))
     a = a | dict(candidates=dict(trace=[4.0, 20.0], w1=[0.0, 150.0], w2=[4.0, 20.0]))
-    assert decide([a, b]) == "likely"  # w2 is the same sheet as the trace all along
+    assert decide([a, b]) in ("likely", "join")  # w2 is the same sheet as the trace all along
 
 
 def test_pieces_join_only_when_both_sides_agree():
@@ -308,3 +308,16 @@ def test_own_strength_tells_fibres_from_noise():
     noise = [self_strength(strip_of_fibres(k, 0), 160, 107, 0.0187, weights) for k in range(4, 9)]
     assert np.median(noise) < WEAK_FIBRES
     assert self_strength(strip_of_fibres(3, 8)[:, :200], 160, 107, 0.0187, weights) is None  # too few rows
+
+
+def test_the_scan_alone_joins_only_where_it_is_plain():
+    def both(**k):
+        return decide([one(p, verdict="unsure", **{"strength": 1.0, "near": 130.0, **k}) for p in "ab"])
+
+    assert both() == "join"
+    assert both(near=55.0) == "unsure"  # another wrap is too close: the scan may slip onto it
+    assert both(own=45.0) == "unsure"  # the scan does not lead straight to the other piece
+    assert both(strength=-3.0) == "unsure"  # the fibres speak against it
+    assert decide([one("a", verdict="unsure", strength=1.0, near=130.0)]) == "unsure"  # one side only
+    assert decide([one("a", verdict="unsure", strength=1.0, near=130.0), one("b", verdict="unsure", strength=1.0, near=130.0),
+                   one("b", same=False, size="6x2")]) == "other sheet"

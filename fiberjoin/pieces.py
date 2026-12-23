@@ -209,8 +209,42 @@ def together(one, two, own="trace"):
     return names[int(p.argmax())] in same and float(sum(p[k] for k, n in enumerate(names) if n in same)) >= MIN_CONFIDENCE
 
 
+# Where the scan can be followed across the cut, weak fibres need not decide. In um, from where it leads.
+LANDS, LANDS_AT_WORST, CLEAR = 35.0, 50.0, 60.0
+
+
+def led_both_ways(tests):
+    """Does the scan lead from each piece straight to the other, with every other wrap well apart from there, and do the
+    fibres not speak against it? Near a wrap that lies closer than CLEAR this says no, since the scan may then slip."""
+    by_side = {}
+    for t in tests:
+        if "candidates" in t:
+            by_side.setdefault(t["source"], []).append(t)
+    if len(by_side) < 2:
+        return False
+    logit = []
+    for side in by_side.values():
+        own, other, odds = [], [], []
+        for t in side:
+            same = {"trace", *t["same_place"]} if t["same"] else {"trace"}
+            names = list(t["candidates"])
+            strength, apart = np.array([t["candidates"][n] for n in names], float).T
+            here = np.array([n in same for n in names])
+            p = combine(strength, apart)
+            own.append(apart[here].min())
+            if (~here).any():
+                other.append(apart[~here].min())
+            yes = p[:-1][here].sum()
+            odds.append(np.log((yes + 1e-12) / (1 - yes + 1e-12)))
+        if not other or np.median(own) >= LANDS or max(own) >= LANDS_AT_WORST or np.median(other) < CLEAR:
+            return False
+        logit.append(np.mean(odds))
+    return float(np.mean(logit)) > 0
+
+
 def decide(tests):
-    """join: at one strip size both pieces lead to each other, and no confident test points elsewhere.
+    """join: at one strip size both pieces lead to each other, and no confident test points elsewhere; or the scan leads
+    from each to the other, see led_both_ways().
     likely: not so, but two opposite tests do when their evidence is averaged. These are less certain.
     rejoin() repeats the tests of both with the strips moved a little, and calls those that do not hold unstable."""
     sure = [t for t in tests if t.get("verdict") == "match"]
@@ -221,6 +255,8 @@ def decide(tests):
         return "not testable"
     if yes or no:
         return ("conflict" if no else "join") if yes else "other sheet"
+    if led_both_ways(ran):
+        return "join"
     back = {"below": "above", "right": "left"}
     pairs = ((t, u) for t in ran for u in ran if back.get(t["side"]) == u["side"] and t["size"] == u["size"] and t["source"] == u["target"])
     return "likely" if any(together(t, u) for t, u in pairs) else "unsure"
