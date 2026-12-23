@@ -44,6 +44,18 @@ OneSheet was run on six official PHerc0139 wraps. Pieces were joined only when e
 - "Wrong" is judged by the official trace, which may itself be wrong at a cut. Many places belong to the same cut at different widths, so they are not independent. All are in one scroll.
 - On a trace of the untraced sheet between w045 and w047, sent by OneSheet's author in 54 pieces, 53 of 91 neighbouring pairs could be tested. In three runs whose strips lay about a pixel apart, the same 11 pairs were joined every time and three more only in some runs, so a join is not always stable. With the 11, the largest piece grows from 13.8 to 16.2 cm2.
 
+### Next to windcon
+
+[windcon](https://github.com/praysimanjuntak/windcon) by praysimanjuntak follows sheets through slices of the scan. On the same places, joins (wrong ones in brackets):
+
+| test | places | fiberjoin | windcon | right by at least one |
+|---|---|---|---|---|
+| hidden gaps, 2 mm | 171 | 75 (1) | 52 (4) | 99 |
+| hidden gaps, 5 mm | 140 | 18 (0) | 5 (2) | 20 |
+| real tears, 0.3.0 held-out set | 239 | 17 (0) | 21 (5) | 31 |
+
+fiberjoin joined 67 of 339 gaps across the scroll's height, windcon 1. Along the winding windcon joined 77 of 211 (11 wrong), fiberjoin 43 (none wrong). windcon was not made to jump gaps of this size, and unlike fiberjoin it needs no existing patches. [Method, limits and all places](results/windcon/README.md).
+
 ### Checked against a separate unrolling
 
 AndreasHad04 published [all 108 turns of PHerc0139](https://github.com/AndreasHad04/pherc139-unrolled), made from the scan without any published trace or hand-set point. It was not used to build or tune this tool. If both sides of a cut lie on one sheet of that unrolling, a join is supported; if they lie on different sheets, a join would be wrong.
@@ -193,7 +205,7 @@ The idea is not new. David and Sean described a "fiber fingerprint" in the Vesuv
 
 The surface extension is Papyrus Profile Transport by r-echeverri, with a thin-plate fill by nestorvfx (both MIT, licences in `fiberjoin/_ppt/`). AndreasHad04 published the separate unrolling used as a check. ghostkit by EconLearn listed the w068/w069 overlap.
 
-`pieces` grew out of feedback from praysimanjuntak, author of OneSheet, who sent a cut trace to try. [windcon](https://github.com/praysimanjuntak/windcon), by the same author, also makes same-winding points for the spiral fitter, by following sheets through slices of the scan. It needs no existing patches; fiberjoin starts from patches that already exist and compares their fibres. A side-by-side comparison is under way.
+`pieces` grew out of feedback from praysimanjuntak, author of OneSheet, who sent a cut trace to try. [windcon](https://github.com/praysimanjuntak/windcon), by the same author, also makes same-winding points for the spiral fitter, by following sheets through slices of the scan. It needs no existing patches; fiberjoin starts from patches that already exist and compares their fibres. The two complement each other: see the [side-by-side comparison](results/windcon/README.md).
 
 Data: Vesuvius Challenge open data. The code was written with Claude.
 
