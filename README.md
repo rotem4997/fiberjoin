@@ -1,14 +1,65 @@
 # fiberjoin
 
-Finds which traced papyrus patch continues another one across a gap or a tear. It weighs two things: whether the fibres on both sides match, and where the scan leads the sheet inside the gap. CPU only, no training, no model weights.
+Joins traced papyrus patches across gaps, tears and cuts, and writes the joins as same-winding points for VC3D and the spiral fitter. It weighs two things: whether the fibres on both sides match, and where the scan leads the sheet inside the gap. CPU only, no training, no model weights.
 
 When a sheet is torn, several nearby wraps are possible continuations. Following the sheet through the scan works while there is papyrus to follow. The fibres on both sides are separate evidence: a group of neighbouring fibres keeps its spacing and strength across a gap.
 
 The part that follows the scan is [Papyrus Profile Transport](https://github.com/r-echeverri/papyrus-profile-transport) (MIT), included here. What this project adds is the fibre match, the rule that combines the two, and an answer of "none of these".
 
-Status: 0.2.0, a research prototype.
+Two commands:
+
+- `fiberjoin match`: which wrap continues this one across a gap or a tear?
+- `fiberjoin pieces`: a sheet-switch checker such as [OneSheet](https://github.com/praysimanjuntak/onesheet) cut this trace; which pieces still belong together?
+
+Status: 0.3.0, a research prototype.
 
 ## Results
+
+### Real tears never used before
+
+239 tears from three scrolls, set aside until the rule was final. 137 could be measured; at the others there was too little surface, or the true wrap could not be compared.
+
+| scroll | measured | chance | fibres only | follow the scan | **both** | right when it said "match" |
+|---|---|---|---|---|---|---|
+| PHerc0139 | 66 | 11% | 27 | 31 | **41** | 13 of 13 |
+| PHerc0172 | 20 | 14% | 6 | 9 | **8** | 2 of 2 |
+| PHerc1667 | 51 | 16% | 23 | 20 | **29** | 2 of 2 |
+| all | 137 | 13% | 41% | 44% | **57%** | 17 of 17 |
+
+- With the true wrap taken off the list it never said "match" (0 of 137). In 42 other tears the true wrap could not be compared, and there too it never said "match".
+- Against following the scan alone, 38 tears were gained and 20 lost (sign test, p = 0.025). In PHerc0172, with 20 tears, there was no gain.
+- It committed in 12% of the tears. Most of that is in PHerc0139.
+- New in 0.3.0: the largest strip that can be measured is used, up to 48 x 5 mm. The weights and the limit for "match" are those of 0.2.0.
+- A fourth scroll, PHerc0009B, was tried after that with nothing changed: 45 tears, 21 measured. Both together were right in 17, following the scan alone in 18, and fibres alone in only 6. "match" was right 3 of 3 times. So the fibres did not help there.
+
+### Cut traces
+
+OneSheet was run on six official PHerc0139 wraps. Pieces were joined only when each one led to the other at the same strip width.
+
+| strip width | places tested from both sides | joined | wrong | joined to another wrap with the true one hidden |
+|---|---|---|---|---|
+| 3 to 6 mm | 481 | 199 | 0 | 0 |
+| 2 mm | 293 | 45 | 0 | 0 |
+
+- "Wrong" is judged by the official trace, which may itself be wrong at a cut. Many places belong to the same cut at different widths, so they are not independent. All are in one scroll.
+- On a trace of the untraced sheet between w045 and w047, sent by OneSheet's author in 54 pieces, 53 of 91 neighbouring pairs could be tested. In three runs whose strips lay about a pixel apart, the same 11 pairs were joined every time and three more only in some runs, so a join is not always stable. With the 11, the largest piece grows from 13.8 to 16.2 cm2.
+
+### Checked against a separate unrolling
+
+AndreasHad04 published [all 108 turns of PHerc0139](https://github.com/AndreasHad04/pherc139-unrolled), made from the scan without any published trace or hand-set point. It was not used to build or tune this tool. If both sides of a cut lie on one sheet of that unrolling, a join is supported; if they lie on different sheets, a join would be wrong.
+
+| | sides on the same sheet | joined | sides on different sheets | joined |
+|---|---|---|---|---|
+| 53 tested pairs of the 54 pieces | 36 | 14 in some run, 11 in every run | 17 | **0** |
+| places on the six official wraps where both sides are clear | 465 | 189 | 10 | **0** |
+
+- Eleven pairs drawn at random from the 53 would all lie on one sheet in about 0.8% of draws. The idea to compare the 11 joins with these turns came from feedback on Discord.
+- Of the 13 tears in PHerc0139 where it said "match", the turns put both sides on one sheet in 11. The other two are unclear there.
+- The turns can be wrong too: the same method agreed with 96% of the hand annotations on another scroll, by its author's measure. Only 10 places on the official wraps are real changes of sheet by these turns, so that row says little about how well such changes are caught.
+
+### Version 0.2.0: hidden gaps and the first tears
+
+These numbers are for the 24 x 3 mm strip (`--small`). The larger strips were not measured on hidden gaps.
 
 The tool picks one wrap out of about 10. "Follow the scan" is Papyrus Profile Transport alone, choosing the wrap nearest to where it ends.
 
@@ -39,11 +90,11 @@ How this was done:
 ### Limits
 
 - The gain over following the scan is clear on real tears (30 cases gained, 10 lost). On hidden gaps it is smaller (53 gained, 31 lost).
-- On real tears it commits in only 8% of the cases. The rest is a ranked guess.
+- On real tears it seldom commits. The rest is a ranked guess, and about 4 in 10 tears have too little surface beside them to be tested.
 - "Right" means the same wrap as the official trace, or a trace within 47 um of it. The official trace itself can be wrong at a tear. Neighbouring wraps often share a tear, so the cases are not independent.
 - Papyrus Profile Transport was made for repairing surfaces, not for choosing a wrap. Its `adaptive` mode is used because it did best of its five on the first 132 cases.
 - An earlier test emptied the gap artificially and made the fibres look better than following the scan. Real tears did not confirm that.
-- The links have not been tried in a spiral fit.
+- The joins load into the spiral fitter. Two short fits on a CPU, one run each, showed no clear gain or loss in fitted area.
 - It needs surface volumes of both patches at the same pixel size.
 
 ## Example: a trace that changes sheet
@@ -78,15 +129,33 @@ List the segments in a JSON file. Paths can be local, https or `s3://vesuvius-ch
 
 - `--side`: where the gap lies, seen from the source segment (`below`, `above`, `left`, `right`).
 - `--edge`: the last good row (above/below) or column (left/right), in pixels of the chosen level.
-- `--centre`: the position along that edge. The strip compared is 24 mm wide and 3 mm deep.
+- `--centre`: the position along that edge. The strip compared is 48 mm wide and 5 mm deep, or 48 x 3, or 24 x 3: the largest that can be measured there. `--small` always takes 24 x 3.
 - `--include-source`: lets the segment compete with itself, as in this hidden-gap example. Leave it out for a real gap.
 
 It prints the ranked candidates, `confidence`, `none_of_these` (the chance that the true sheet is not in the list), `same_place` (traces that coincide with the winner there) and a verdict, `match` or `unsure`. `--points` writes confident links as same-winding point pairs in VC3D's point collection JSON. Coordinates are those of the mesh; use `--scale` to change frame.
 
-Reproduce the hidden-gap tables (3 to 10 minutes per line on 4 cores):
+### Pieces of a cut trace
 
-    fiberjoin benchmark examples/PHerc0139.json --gap 2 --trials 70 --seed 9000
-    fiberjoin benchmark examples/PHerc1667.json --gap 2 --trials 160 --seed 9000
+    fiberjoin pieces segments.json --trace trace.tifxyz --pieces folder-of-pieces --points joins.json --report tests.json
+
+`segments.json` lists the neighbouring wraps and the scan, as above, with the scan at level 0. The trace must be the mesh before it was cut. If it has no surface volume, one is built from the scan in `--work` and kept for the next run. Each pair of pieces gets one answer:
+
+- `join`: both sides agree at one width and no confident test disagrees. Only these are written.
+- `unsure`, `other sheet` (a confident test led to another wrap) or `conflict` (both).
+- `not testable`: too little surface.
+
+The ends of each point pair lie inside the pieces, because the fitter often fails to attach points on a rim.
+
+### Reproduce
+
+The new tears (each file takes 10 to 40 minutes):
+
+    fiberjoin benchmark examples/tears/PHerc0139.json --places examples/tears/PHerc0139-tears.json
+
+Hidden-gap tables (3 to 10 minutes per line on 4 cores):
+
+    fiberjoin benchmark examples/PHerc0139.json --gap 2 --trials 70 --seed 9000 --small
+    fiberjoin benchmark examples/PHerc1667.json --gap 2 --trials 160 --seed 9000 --small
 
 Use `--gap 5` for the 5 mm rows and PHerc0172 with 70 trials. The `fit_` files in `results/` used `--seed 0 --trials 60`. The raw trials are there too, with the real tears (`real_tears.json`), the first comparison (`comparison/`) and the results of version 0.1.0. Tests: `pip install .[test] && pytest`.
 
@@ -94,7 +163,7 @@ Use `--gap 5` for the 5 mm rows and PHerc0172 with 70 trials. The `fit_` files i
 
 1. Average the CT layers of a strip on each side of the gap into four depth bands and keep only fibre-sized detail.
 2. Straighten the fibres locally, so that both strips describe the pattern at the middle of the gap.
-3. Correlate the two profiles in 2.8 mm blocks, allowing a sideways shift that changes slowly along the strip. Express the score against chance scores from the same strips, slid far apart or mirrored.
+3. Correlate the two profiles in 2.8 mm blocks (smaller for pieces), allowing a sideways shift that changes slowly along the strip. Express the score against chance scores from the same strips, slid far apart or mirrored.
 4. Extend the source mesh over the gap with Papyrus Profile Transport and measure how far each candidate lies from its end.
 5. Turn both into a probability for each candidate and for "none of these". Say `match` from 0.8.
 
@@ -102,7 +171,9 @@ Use `--gap 5` for the 5 mm rows and PHerc0172 with 70 trials. The `fit_` files i
 
 The idea is not new. David and Sean described a "fiber fingerprint" in the Vesuvius Challenge Discord (September and October 2026), and Kendra suggested matching groups of fibres (2 October 2026). Qual and waldkauz worked on matching single fibres. Diego-dcv's vesuvius-topological-grid measured fibre striations inside a closed scroll. Papyrologists have long joined loose fragments this way.
 
-The surface extension is Papyrus Profile Transport by r-echeverri, with a thin-plate fill by nestorvfx (both MIT, licences in `fiberjoin/_ppt/`). ghostkit by EconLearn listed the w068/w069 overlap.
+The surface extension is Papyrus Profile Transport by r-echeverri, with a thin-plate fill by nestorvfx (both MIT, licences in `fiberjoin/_ppt/`). AndreasHad04 published the separate unrolling used as a check. ghostkit by EconLearn listed the w068/w069 overlap.
+
+`pieces` grew out of feedback from praysimanjuntak, author of OneSheet, who sent a cut trace to try. [windcon](https://github.com/praysimanjuntak/windcon), by the same author, also makes same-winding points for the spiral fitter, by following sheets through slices of the scan. It needs no existing patches; fiberjoin starts from patches that already exist and compares their fibres. The two have not been compared yet.
 
 Data: Vesuvius Challenge open data. The code was written with Claude.
 

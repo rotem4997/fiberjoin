@@ -11,7 +11,8 @@ import numpy as np
 
 from .core import MIN_CONFIDENCE, SAME_UM, Params, combine
 from .extend import CT
-from .match import match, point_collections
+from .match import match, match_largest, point_collections
+from .pieces import point_file, rejoin
 from .segment import SIDES, Segment, View
 
 
@@ -52,8 +53,13 @@ def _air(seg, side, edge, centre, gap, w):
     return a[mid - 4 : mid + 4].astype(np.float32).mean(0)
 
 
+def _tear(job):
+    place, small = job
+    return _judge(place["source"], place["side"], place["edge"], place["centre"], place["gap_mm"], None, small)
+
+
 def _trial(job):
-    seed, gap_mm, tries, air_level = job
+    seed, gap_mm, tries, air_level, small = job
     rng, p = np.random.default_rng(seed), Params()
     names = sorted(_SEGS)
     side = ("below", "right")[seed % 2]
@@ -76,14 +82,27 @@ def _trial(job):
     if best is None:
         return None
     air, name, edge, centre = best
-    src = _SEGS[name]
+    return _judge(name, side, edge, centre, gap_mm, air, small)
+
+
+def _judge(name, side, edge, centre, gap_mm, air, small):
+    """Match across one gap whose far side is known, and compare the answer with it."""
+    p, src = Params(), _SEGS[name]
     try:
-        r = match(src, edge, centre, side, gap_mm, list(_SEGS.values()), p, ct=_CT[0])
+        r = (match if small else match_largest)(src, edge, centre, side, gap_mm, list(_SEGS.values()), p, ct=_CT[0])
     except ValueError:
         return None
     if name not in r["order"] or len(r["order"]) < 4:
-        return None
-    out = dict(source=name, side=side, edge=edge, centre=centre, gap_mm=gap_mm, air=round(air, 3), n=len(r["order"]))
+        # the true wrap could not be measured there. A "match" is then a false alarm, unless it names a trace on that wrap.
+        out = dict(source=name, side=side, edge=edge, centre=centre, gap_mm=gap_mm, unlisted=True, sure=r["verdict"] == "match")
+        if out["sure"]:
+            out["winner"] = r["order"][0]
+        return out
+    out = dict(source=name, side=side, edge=edge, centre=centre, gap_mm=gap_mm, n=len(r["order"]))
+    if air is not None:
+        out["air"] = round(air, 3)
+    if "strip_mm" in r:
+        out["strip_mm"] = r["strip_mm"]
     # where the hidden sheet really is beyond the gap. Traces that coincide there are equally right.
     view, u = View(src, side), edge + int(round(gap_mm / src.px_mm))
     half = int(p.width / src.px_mm / 2)
@@ -110,20 +129,30 @@ def _trial(job):
     return out
 
 
-def benchmark(args):
-    _SEGS.clear()
-    _SEGS.update(load_segments(args.segments))  # forked workers share it
-    segs = _SEGS
+def _hidden_gaps(args):
     levels = []
-    for s in segs.values():
+    for s in _SEGS.values():
         a = s.window(s.shape[1] // 2 - 256, s.shape[2] // 2 - 256, 512, 512)
         mid = a.shape[0] // 2
         a = a[mid - 4 : mid + 4].astype(np.float32).mean(0)
         levels.append(np.median(a[a > 0]))
     air_level = 0.6 * float(np.median(levels))
-    jobs = [(args.seed + k, g, args.tries, air_level) for g in args.gap for k in range(args.trials)]
+    return [(args.seed + k, g, args.tries, air_level, args.small) for g in args.gap for k in range(args.trials)]
+
+
+def benchmark(args):
+    _SEGS.clear()
+    _SEGS.update(load_segments(args.segments))  # forked workers share it
+    if args.places:
+        places = json.loads(Path(args.places).read_text())
+        run, jobs = _tear, [(t, args.small) for t in sorted(places, key=lambda t: (t["source"], t["centre"], t["edge"]))]
+        args.gap = sorted({t["gap_mm"] for t in places})
+    else:
+        run, jobs = _trial, _hidden_gaps(args)
     with ProcessPoolExecutor(args.workers, initializer=_init, initargs=(args.segments,)) as pool:
-        rows = [r for r in pool.map(_trial, jobs) if r]
+        rows = [r for r in pool.map(run, jobs) if r]
+    unlisted = [r for r in rows if "unlisted" in r]
+    rows = [r for r in rows if "unlisted" not in r]
     table = []
     for g in args.gap:
         q = [r for r in rows if r["gap_mm"] == g]
@@ -138,12 +167,15 @@ def benchmark(args):
                 sure = [r for r in part if r[f"{way}_sure"]]
                 t[f"{way}_right_when_match"] = f"{sum(r[f'{way}_right'] for r in sure)}/{len(sure)}"
                 t[f"{way}_false_alarms"] = f"{sum(r[f'{way}_false_alarm'] for r in part)}/{len(part)}"
-        t["median_air"] = round(float(np.median([r["air"] for r in q])), 3)
+        if not args.places:
+            t["median_air"] = round(float(np.median([r["air"] for r in q])), 3)
+        t["true_wrap_not_measurable"] = sum(r["gap_mm"] == g for r in unlisted)
+        t["match_in_those"] = sum(r["sure"] for r in unlisted if r["gap_mm"] == g)
         table.append(t)
     for t in table:
         print(json.dumps(t))
     if args.out:
-        Path(args.out).write_text(json.dumps({"summary": table, "trials": rows}, indent=1))
+        Path(args.out).write_text(json.dumps({"summary": table, "trials": rows, "unlisted": unlisted}, indent=1))
 
 
 def run_match(args):
@@ -152,7 +184,8 @@ def run_match(args):
         sys.exit(f"{args.source} is not in {args.segments}")
     rest = [s for n, s in segs.items() if args.include_source or n != args.source]
     try:
-        r = match(segs[args.source], args.edge, args.centre, args.side, args.gap[0], rest, ct=load_ct(args.segments))
+        find = match if args.small else match_largest
+        r = find(segs[args.source], args.edge, args.centre, args.side, args.gap[0], rest, ct=load_ct(args.segments))
     except ValueError as e:
         sys.exit(f"fiberjoin: {e}")
     print(json.dumps({k: v for k, v in r.items() if k != "links"}, indent=1))
@@ -160,6 +193,29 @@ def run_match(args):
         Path(args.points).write_text(json.dumps(point_collections([r], args.scale)))
         if r["verdict"] != "match":
             print("not confident: the point file is empty", file=sys.stderr)
+
+
+def run_pieces(args):
+    cfg = json.loads(Path(args.segments).read_text())
+    if not cfg.get("ct"):
+        sys.exit("fiberjoin: the segment list must name the scan (ct)")
+    segs = list(load_segments(args.segments).values())
+    cache = cfg.get("cache") and os.path.expanduser(cfg["cache"])
+    try:
+        report, links = rejoin(args.trace, args.pieces, segs, cfg["voxel_um"], cfg.get("level", 1), cfg["ct"],
+                               cfg.get("ct_scale", 1.0), cache, args.work, args.workers, args.volume)
+    except (ValueError, FileNotFoundError) as e:
+        sys.exit(f"fiberjoin: {e}")
+    for r in report["pairs"]:
+        if r["decision"] == "join":
+            print("join", *r["pieces"], f"({r['tests_that_match']} tests)")
+    count = {}
+    for r in report["pairs"]:
+        count[r["decision"]] = count.get(r["decision"], 0) + 1
+    print(json.dumps({"pairs": count, "groups": report["groups"]}, indent=1))
+    Path(args.points).write_text(json.dumps(point_file(links, args.scale), indent=1))
+    if args.report:
+        Path(args.report).write_text(json.dumps(report, indent=1))
 
 
 def main(argv=None):
@@ -175,7 +231,19 @@ def main(argv=None):
     m.add_argument("--points", help="write confident links here, as a VC3D point collection")
     m.add_argument("--scale", type=float, default=1.0, help="multiply the point coordinates")
     m.add_argument("--include-source", action="store_true", help="let the source segment itself be a candidate")
+    m.add_argument("--small", action="store_true", help="always use a 24 x 3 mm strip, as version 0.2.0 did")
     m.set_defaults(run=run_match)
+    c = sub.add_parser("pieces", help="find which pieces of a cut trace belong together")
+    c.add_argument("segments", help="JSON list of the neighbouring wraps, with the scan (see README)")
+    c.add_argument("--trace", required=True, help="the trace before it was cut (tifxyz)")
+    c.add_argument("--pieces", required=True, help="folder that holds the pieces (tifxyz)")
+    c.add_argument("--points", required=True, help="write the joins here, as a VC3D point collection")
+    c.add_argument("--report", help="write every test here")
+    c.add_argument("--volume", help="surface volume of the trace, if it has one")
+    c.add_argument("--work", default="trace-surface.zarr", help="where to build the surface volume otherwise")
+    c.add_argument("--scale", type=float, default=1.0, help="multiply the point coordinates")
+    c.add_argument("--workers", type=int, default=3)
+    c.set_defaults(run=run_pieces)
     b = sub.add_parser("benchmark", help="hide gaps inside known segments and count the right answers")
     b.add_argument("segments")
     b.add_argument("--gap", type=float, nargs="+", default=[2.0, 5.0], metavar="MM")
@@ -183,6 +251,8 @@ def main(argv=None):
     b.add_argument("--tries", type=int, default=1, help="places looked at per trial; the one with most air is used")
     b.add_argument("--workers", type=int, default=4)
     b.add_argument("--seed", type=int, default=0)
+    b.add_argument("--places", help="JSON list of real tears to test instead of hidden gaps")
+    b.add_argument("--small", action="store_true", help="always use a 24 x 3 mm strip, as version 0.2.0 did")
     b.add_argument("--out")
     b.set_defaults(run=benchmark)
     args = ap.parse_args(argv)

@@ -1,0 +1,156 @@
+{
+ "summary": [
+  {
+   "gap_mm": 3.0,
+   "trials": 1,
+   "chance": 0.091,
+   "fibre_right": "0/1",
+   "fibre_right_when_match": "0/0",
+   "fibre_false_alarms": "0/1",
+   "extension_right": "1/1",
+   "both_right": "0/1",
+   "both_right_when_match": "0/0",
+   "both_false_alarms": "0/1",
+   "true_wrap_not_measurable": 7,
+   "match_in_those": 0
+  }
+ ],
+ "trials": [
+  {
+   "source": "w025",
+   "side": "below",
+   "edge": 1975,
+   "centre": 780,
+   "gap_mm": 3.0,
+   "n": 11,
+   "strip_mm": [
+    24.0,
+    3.0
+   ],
+   "names": [
+    "w027",
+    "w025",
+    "w026",
+    "w028",
+    "w024",
+    "w029",
+    "w034",
+    "w031",
+    "w030",
+    "w033",
+    "w032"
+   ],
+   "right": [
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "strength": [
+    3.447,
+    1.482,
+    -0.166,
+    0.779,
+    -1.126,
+    0.142,
+    1.296,
+    0.087,
+    -0.431,
+    0.36,
+    -1.126
+   ],
+   "fibre_right": false,
+   "fibre_sure": false,
+   "fibre_false_alarm": false,
+   "from_extension_um": [
+    578.1,
+    188.1,
+    396.7,
+    843.0,
+    310.4,
+    978.7,
+    1926.1,
+    1337.5,
+    1172.5,
+    1834.3,
+    1400.3
+   ],
+   "extension_right": true,
+   "both_right": false,
+   "both_sure": false,
+   "both_false_alarm": false
+  }
+ ],
+ "unlisted": [
+  {
+   "source": "w027",
+   "side": "below",
+   "edge": 3307,
+   "centre": 1428,
+   "gap_mm": 3.0,
+   "unlisted": true,
+   "sure": false
+  },
+  {
+   "source": "w027",
+   "side": "below",
+   "edge": 3271,
+   "centre": 1748,
+   "gap_mm": 3.0,
+   "unlisted": true,
+   "sure": false
+  },
+  {
+   "source": "w029",
+   "side": "right",
+   "edge": 1867,
+   "centre": 1908,
+   "gap_mm": 3.0,
+   "unlisted": true,
+   "sure": false
+  },
+  {
+   "source": "w030",
+   "side": "right",
+   "edge": 235,
+   "centre": 1468,
+   "gap_mm": 3.0,
+   "unlisted": true,
+   "sure": false
+  },
+  {
+   "source": "w031",
+   "side": "below",
+   "edge": 2703,
+   "centre": 1504,
+   "gap_mm": 3.0,
+   "unlisted": true,
+   "sure": false
+  },
+  {
+   "source": "w034",
+   "side": "below",
+   "edge": 2823,
+   "centre": 648,
+   "gap_mm": 3.0,
+   "unlisted": true,
+   "sure": false
+  },
+  {
+   "source": "w034",
+   "side": "below",
+   "edge": 2687,
+   "centre": 1384,
+   "gap_mm": 3.0,
+   "unlisted": true,
+   "sure": false
+  }
+ ]
+}

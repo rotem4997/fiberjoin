@@ -1,0 +1,4 @@
+- `held_out_tears_*.json`: the 239 tears set aside, by scroll. `trials` are the measured ones.
+- `held_out_not_measured_*.json`: the tears where the true wrap could not be compared, with what the tool said (`sure`), plus one measured tear.
+- `onesheet_cuts_PHerc0139.json`: every test on the pieces of six official wraps, by strip size (width x height in mm). `a` and `b` are the piece numbers; `edge` and `centre` are pixels.
+- `new_scroll_tears_PHerc0009B.json`: the later test on a fourth scroll.

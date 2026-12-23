@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fiberjoin"
-version = "0.2.0"
+version = "0.3.0"
 description = "Match Herculaneum papyrus patches across a gap by their fibre pattern"
 readme = "README.md"
 requires-python = ">=3.10"

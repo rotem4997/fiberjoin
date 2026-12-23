@@ -8,7 +8,8 @@ from scipy.ndimage import gaussian_filter1d
 from fiberjoin.cli import main
 from fiberjoin.core import Params, combine, fit_weights, rank
 from fiberjoin.extend import CT, extend
-from fiberjoin.match import match, point_collections
+from fiberjoin.match import match, match_largest, point_collections
+from fiberjoin.pieces import Renderer, decide, facing, find_pieces, groups, join_points, label_nodes, point_file
 from fiberjoin.segment import SIDES, Segment
 
 H, W, NODE = 900, 1600, 10
@@ -169,3 +170,69 @@ def test_fitted_weights_have_the_right_sign():
         cases.append((rng.normal(0, 1, 6) + 4 * right, np.where(right, 20, 150) * rng.uniform(0.6, 1.6, 6), right))
     a, b, _ = fit_weights(cases)
     assert a > 0 and b > 0
+
+
+def test_largest_strip_falls_back_to_a_smaller_one(vertical):
+    segs = load(vertical)
+    r = match_largest(segs[2], 350, 800, "below", 2.0, segs, ct=FlatScan())  # these sheets are only 30 mm wide
+    assert r["strip_mm"] == [24.0, 3.0] and r["order"][0] == "s2"
+    with pytest.raises(ValueError):
+        match_largest(segs[0], 20, 800, "below", 2.0, segs, ct=FlatScan())
+
+
+def test_facing_pieces_are_found_on_every_side():
+    labels = np.zeros((60, 90), int)
+    labels[:28, :40], labels[31:, :40], labels[:, 43:] = 1, 2, 3
+    found = facing(labels, 0.19, 1.0, 3.0)
+    assert found[1, 2, "below"][0] == 27 and 1 <= found[1, 2, "below"][2] <= 3  # up to 30% of a strip may miss its piece
+    assert found[2, 1, "above"][0] == 31
+    assert found[1, 3, "right"][0] == 39 and found[3, 1, "left"][0] == 43
+    assert (1, 2, "right") not in found
+
+
+def one(source, same=True, verdict="match", size="3x1"):
+    return dict(source=source, target="b" if source == "a" else "a", size=size, verdict=verdict, same=same)
+
+
+def test_pieces_join_only_when_both_sides_agree():
+    assert decide([one("a"), one("b")]) == "join"
+    assert decide([one("a"), one("b", verdict="unsure")]) == "unsure"
+    assert decide([one("a"), one("b", size="6x2")]) == "unsure"
+    assert decide([one("a"), one("b"), one("a", same=False, size="6x2")]) == "conflict"
+    assert decide([one("a", same=False)]) == "other sheet"
+    assert decide([dict(source="a", target="b", size="3x1", error="x")]) == "not testable"
+    assert groups("abcd", [("a", "b"), ("b", "d")]) == [["a", "b", "d"]]
+
+
+def test_cut_trace_from_folder_to_points(vertical, tmp_path):
+    from pathlib import Path
+
+    whole = np.stack([tifffile.imread(Path(vertical[2]["mesh"]) / f"{a}.tif") for a in "xyz"], -1)
+    parts = dict(top=(slice(0, 44), slice(None)), low=(slice(46, None), slice(None)))
+    for name, cut in parts.items():
+        d = tmp_path / f"pieces/{name}.tifxyz"
+        d.mkdir(parents=True)
+        for k, a in enumerate("xyz"):
+            tifffile.imwrite(d / f"{a}.tif", whole[cut][..., k])
+    pieces = find_pieces(tmp_path / "pieces")
+    labels = label_nodes(whole.astype(float), pieces)
+    assert list(pieces) == ["low", "top"] and (labels[:44] == 2).all() and (labels[46:] == 1).all() and not labels[44:46].any()
+    doc = point_file([("low", "top", join_points(whole.astype(float), labels, 1, 2, 0.19))])
+    assert len(doc["collections"]) == 8
+    for c in doc["collections"].values():
+        low, top = (q["p"] for q in c["points"].values())
+        assert low[1] > top[1] and low[0] == top[0]  # one point in each piece, straight across the cut
+    with pytest.raises(ValueError):
+        label_nodes(whole.astype(float) + [0, 0, 500], pieces)
+
+
+def test_rendered_surface_volume_shows_the_sheet_in_the_middle():
+    rows, cols = np.mgrid[0:14, 0:14].astype(float) * 20 + 100
+    xyz = np.stack([cols, rows, np.full_like(rows, 300)], -1)
+
+    class Scan:
+        def sample(self, p):
+            return 200 * np.exp(-(((p[..., 2] - 149.75) / 1.5) ** 2))  # z = 300, read one level coarser
+
+    a = Renderer(xyz, 10, Scan(), 1.0).tile(0, 0)
+    assert a.shape == (28, 128, 128) and set(a.mean((1, 2)).argsort()[-2:]) == {13, 14}

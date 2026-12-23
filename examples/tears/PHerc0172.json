@@ -1,0 +1,69 @@
+{
+ "voxel_um": 7.91,
+ "level": 1,
+ "cache": "~/.cache/fiberjoin",
+ "ct": "s3://vesuvius-challenge-open-data/PHerc0172/volumes/20241024131838-7.910um-53keV-masked.zarr/0",
+ "ct_scale": 1,
+ "segments": [
+  {
+   "name": "w080",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926114310-w080_20250926114310705_flatboi/mesh/20250926114310-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926114310-w080_20250926114310705_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w081",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251114202035-w081_20251114202035261_flatboi/mesh/20251114202035-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251114202035-w081_20251114202035261_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w082",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926122938-w082_20250926122938619_flatboi/mesh/20250926122938-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926122938-w082_20250926122938619_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w083",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926132117-w083_20250926132117595_flatboi/mesh/20250926132117-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926132117-w083_20250926132117595_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w084",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926145427-w084_20250926145427439_flatboi/mesh/20250926145427-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926145427-w084_20250926145427439_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w085",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251110135146-w085_20251110135146457_flatboi/mesh/20251110135146-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251110135146-w085_20251110135146457_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w086",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926150345-w086_20250926150345176_flatboi/mesh/20250926150345-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926150345-w086_20250926150345176_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w087",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251112000002-w087_20251112000002214_flatboi/mesh/20251112000002-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251112000002-w087_20251112000002214_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w088",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926153406-w088_20250926153406704_flatboi/mesh/20250926153406-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20250926153406-w088_20250926153406704_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w089",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251203230500-w089_20251203230500465_flatboi/mesh/20251203230500-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251203230500-w089_20251203230500465_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w090",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251204060522-w090_20251204060522416_flatboi/mesh/20251204060522-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251204060522-w090_20251204060522416_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  },
+  {
+   "name": "w091",
+   "mesh": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251204071911-w091_20251204071911070_flatboi/mesh/20251204071911-on-20241024131838-7.91um.tifxyz",
+   "volume": "s3://vesuvius-challenge-open-data/PHerc0172/segments/20251204071911-w091_20251204071911070_flatboi/surface-volumes/7.91um-53keV-volume-20241024131838.zarr"
+  }
+ ]
+}

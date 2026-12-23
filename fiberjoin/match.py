@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 import numpy as np
 
@@ -77,6 +78,7 @@ def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_m
     out.update(source=source.name, edge=int(edge), centre=int(centre), side=side, gap_mm=gap_mm, skipped=skipped,
                candidates=[{"name": n, **{k: v for k, v in detail[n].items() if k != "links"}} for n in out["order"]],
                links=detail[out["order"][0]]["links"] if out["order"] else [])
+    out["extension"] = None
     out["chance"] = [round(float(np.mean(chance)), 4), round(float(np.std(chance)), 4)] if chance else None
     if ct is not None and out["order"]:
         _weigh(out, detail, scores, chance, source, edge, centre, side, gap_mm, candidates, ct, p)
@@ -84,6 +86,34 @@ def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_m
         if out[k] is not None:
             out[k] = round(out[k], 2)
     return out
+
+
+# strip width and height in mm, largest first. More papyrus on both sides gives a clearer answer.
+SIZES = ((48.0, 5.0), (48.0, 3.0), (24.0, 3.0))
+
+
+def match_largest(source, edge, centre, side, gap_mm, candidates, p=Params(), ct=None, **options):
+    """match() with the largest strip that can be measured there. The rule was fixed before its test on real tears.
+
+    A size is passed over when a strip leaves its segment, when the scan cannot be followed, or when fewer than
+    four candidates are left. Without ct only the size in p is used, since the larger ones were not tested so.
+    """
+    if ct is None:
+        return match(source, edge, centre, side, gap_mm, candidates, p, ct=ct, **options)
+    last = None
+    for width, strip in SIZES:
+        try:
+            r = match(source, edge, centre, side, gap_mm, candidates, replace(p, width=width, strip=strip), ct=ct, **options)
+        except ValueError as e:
+            last = last if isinstance(last, dict) else e
+            continue
+        r["strip_mm"] = [width, strip]
+        if r["extension"] == "followed" and len(r["order"]) >= 4:
+            return r
+        last = r
+    if isinstance(last, ValueError):
+        raise last
+    return last
 
 
 def _weigh(out, detail, scores, chance, source, edge, centre, side, gap_mm, candidates, ct, p):
