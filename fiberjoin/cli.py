@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .core import MIN_CONFIDENCE, SAME_UM, Params, combine
+from .core import MIN_CONFIDENCE, SAME_UM, WEIGHTS, WEIGHTS_TWO, Params, combine
 from .extend import CT
 from .match import match, match_largest, point_collections
 from .pieces import point_file, rejoin
@@ -103,6 +103,7 @@ def _judge(name, side, edge, centre, gap_mm, air, small):
         out["air"] = round(air, 3)
     if "strip_mm" in r:
         out["strip_mm"] = r["strip_mm"]
+        out["own_strength"] = r["own_strength"]
     # where the hidden sheet really is beyond the gap. Traces that coincide there are equally right.
     view, u = View(src, side), edge + int(round(gap_mm / src.px_mm))
     half = int(p.width / src.px_mm / 2)
@@ -112,7 +113,7 @@ def _judge(name, side, edge, centre, gap_mm, air, small):
     names = [c["name"] for c in r["candidates"]]
     right = np.array([n == name or np.median(_SEGS[n].distance(np.array(truth))) * src.voxel_um <= SAME_UM for n in names])
     mean, sd = r["chance"]
-    strength = np.array([(c["score"] - mean) / (sd + 1e-9) for c in r["candidates"]])
+    strength = np.array([c.get("strength", (c["score"] - mean) / (sd + 1e-9)) for c in r["candidates"]])
 
     def fibre_only(keep):
         z = np.sort(strength[keep])[::-1]
@@ -125,7 +126,7 @@ def _judge(name, side, edge, centre, gap_mm, air, small):
         apart = np.array([c["from_extension_um"] for c in r["candidates"]])
         out.update(from_extension_um=apart.tolist(), extension_right=bool(right[apart.argmin()]), both_right=bool(right[0]),
                    both_sure=r["verdict"] == "match",
-                   both_false_alarm=bool(combine(strength[~right], apart[~right])[:-1].max(initial=0) >= MIN_CONFIDENCE))
+                   both_false_alarm=bool(combine(strength[~right], apart[~right], WEIGHTS_TWO if p.second else WEIGHTS)[:-1].max(initial=0) >= MIN_CONFIDENCE))
     return out
 
 
@@ -185,10 +186,13 @@ def run_match(args):
     rest = [s for n, s in segs.items() if args.include_source or n != args.source]
     try:
         find = match if args.small else match_largest
-        r = find(segs[args.source], args.edge, args.centre, args.side, args.gap[0], rest, ct=load_ct(args.segments))
+        r = find(segs[args.source], args.edge, args.centre, args.side, args.gap[0], rest, Params(second=args.second_reading),
+                 ct=load_ct(args.segments))
     except ValueError as e:
         sys.exit(f"fiberjoin: {e}")
     print(json.dumps({k: v for k, v in r.items() if k != "links"}, indent=1))
+    if r.get("fibres") == "weak":
+        print("weak fibres: this sheet barely recognises itself across such a gap, so the answer rests mostly on following the scan", file=sys.stderr)
     if args.points:
         Path(args.points).write_text(json.dumps(point_collections([r], args.scale)))
         if r["verdict"] != "match":
@@ -236,6 +240,7 @@ def main(argv=None):
     m.add_argument("--scale", type=float, default=1.0, help="multiply the point coordinates")
     m.add_argument("--include-source", action="store_true", help="let the source segment itself be a candidate")
     m.add_argument("--small", action="store_true", help="always use a 24 x 3 mm strip, as version 0.2.0 did")
+    m.add_argument("--second-reading", action="store_true", help="experimental: also read the fibres at three thicknesses")
     m.set_defaults(run=run_match)
     c = sub.add_parser("pieces", help="find which pieces of a cut trace belong together")
     c.add_argument("segments", help="JSON list of the neighbouring wraps, with the scan (see README)")

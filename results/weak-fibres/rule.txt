@@ -1,0 +1,6 @@
+Frozen 2026-12-23 before any fibre score was computed on the places below.
+Rule: match_largest of branch weak-fibres (average of the 0.4.0 fibre reading and the second reading), WEIGHTS_TWO, match from 0.8, weak below 1.0.
+Fresh places: F0172 = PHerc0172 w052-w060, w073-w079 (70 tears, 80 hidden gaps); F0814 = PHerc0814 hidden gaps (new scroll); F0009B = PHerc0009B hidden gaps (same wraps as used tears, new places).
+Main measure: right wrap first, new against 0.4.0 on the same places, all sets together, sign test. Reported per set and for tears alone too.
+Also: wrong answers among "match"; false "match" with the true wrap removed; fibres-only right for own strength below 1 and above.
+Nothing is changed after looking. A set that gets worse is reported as such.

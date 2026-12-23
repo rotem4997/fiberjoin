@@ -27,6 +27,7 @@ class Params:
     horizontal_weights: tuple = (0.9, 1.3, 0.8, 0.5)
     min_strength: float = 4.0  # winner above chance level, in SDs of chance scores
     min_margin: float = 1.5  # winner above the runner-up, in the same unit
+    second: bool = False  # also read the fibres at three thicknesses and all depths, and average both readings
 
 
 def bands(stack, n=4):
@@ -103,6 +104,104 @@ def chance_scores(near, far, px_mm, weights, p=Params(), n=6):
     return out
 
 
+# The second reading: used by self_strength(), and in match() only on request, because it gave no more right answers on
+# fresh places. It compares fibre detail of three thicknesses in eight depth layers, all with equal weight, so it
+# does not depend on where one scroll keeps its clearest fibres, and it prefers small sideways shifts.
+SCALES_MM = ((0.012, 0.06), (0.019, 0.22), (0.05, 0.35))
+DEPTHS = 8
+SHIFT_COST = 0.05  # correlation lost per mm of sideways shift
+SLOPES = np.linspace(-0.24, 0.24, 25)
+
+
+def describe_scales(strip, near, gap_px, px_mm, p=Params()):
+    """Fibre profiles (thickness and depth, col) of one strip, straightened towards the middle of the gap."""
+    b = bands(strip, DEPTHS)
+    h, w = b.shape[1:]
+    if not (b > 0).any():
+        raise ValueError("strip holds no data")
+    for k in range(DEPTHS):
+        inside = b[k] > 0
+        b[k] = np.where(inside, b[k], b[k][inside].mean() if inside.any() else 0)
+    n = 3 if h < 200 else 4  # rows averaged first, for speed
+    rows = np.arange(0, h - n + 1, n)
+    b = np.stack([b[:, rows + k] for k in range(n)]).mean(0)
+    smooth = {s: gaussian_filter1d(b, s / px_mm, axis=-1) for s in {x for pair in SCALES_MM for x in pair}}
+    detail = np.concatenate([smooth[fine] - smooth[coarse] for fine, coarse in SCALES_MM])
+    out = np.zeros((len(SLOPES), len(detail), w), np.float32)
+    for k, s in enumerate(SLOPES):
+        for i, r in enumerate(rows):
+            dist = (h - 1 - r - (n - 2) / 2 if near else r + (n - 2) / 2) + gap_px / 2
+            out[k] += np.roll(detail[:, i], int(round(s * (dist if near else -dist))), -1)
+    energy = out**2
+    energy = (energy / (energy.mean((0, 2), keepdims=True) + 1e-6)).mean(1)
+    energy = gaussian_filter1d(gaussian_filter1d(energy, p.block / px_mm / 2, axis=-1), 1, axis=0)
+    best = energy.argmax(0)
+    return np.take_along_axis(out, np.broadcast_to(best, (1, len(detail), w)), 0)[0]
+
+
+def compare_scales(near, far, px_mm, p=Params()):
+    """Score of two describe_scales() profiles: the best common alignment, less the cost of its shift."""
+    bw, lag = int(round(p.block / px_mm)), int(round(p.max_shift / px_mm))
+    starts = range(lag, near.shape[-1] - bw - lag + 1, bw)
+    if len(starts) < 2:
+        raise ValueError("strip too narrow for the block size and shift range")
+    curves = []
+    for x in starts:
+        u = _unit(near[:, x : x + bw])
+        y = far[:, x - lag : x + bw + lag].astype(np.float64)
+        size = 1 << int(np.ceil(np.log2(y.shape[-1] + bw)))
+        dots = np.fft.irfft(np.fft.rfft(y, size) * np.fft.rfft(u, size).conj(), size)[:, : 2 * lag + 1]
+        one, two = (np.pad(np.cumsum(v, -1), ((0, 0), (1, 0))) for v in (y, y**2))
+        spread = two[:, bw:] - two[:, :-bw] - (one[:, bw:] - one[:, :-bw]) ** 2 / bw
+        curves.append((dots / np.sqrt(np.maximum(spread, 1e-3))).mean(0))
+    c = gaussian_filter1d(np.array(curves), 1.5, axis=-1)
+    n, size = c.shape
+    t = np.arange(n) - (n - 1) / 2
+    cost = SHIFT_COST * px_mm * np.abs(np.arange(size) - (size - 1) / 2)
+    best = -np.inf
+    for trend in np.linspace(-p.max_trend, p.max_trend, 7):
+        off = np.round(t * trend).astype(int)
+        m = int(abs(off).max())
+        lags = np.arange(m, size - m)
+        if len(lags):
+            best = max(best, float((c[np.arange(n)[:, None], lags[None] + off[:, None]].mean(0) - cost[lags]).max()))
+    return best
+
+
+def chance_scales(near, far, px_mm, p=Params(), n=3):
+    """chance_scores() for the second reading."""
+    step = far.shape[-1] // (n + 1)
+    return [compare_scales(near, np.roll(f, step * (k + 1), -1), px_mm, p) for f in (far, far[:, ::-1]) for k in range(n)]
+
+
+def above_chance(score, chance):
+    return (np.asarray(score, float) - np.mean(chance)) / (np.std(chance) + 1e-9)
+
+
+WEAK_FIBRES = 1.0  # self_strength() below this: the fibre match is little better than a guess
+
+
+def self_strength(strip, h, gap_px, px_mm, weights, p=Params()):
+    """How clearly a sheet recognises itself across a pretended gap of the same size, in SDs above chance.
+
+    strip: the source rows up to the edge, at least twice the strip height plus the gap if there are so many. None if
+    there is too little surface. It needs no candidates and no right answer, so it can be asked anywhere.
+    """
+    rows = strip.shape[1]
+    hh = min(h, (rows - gap_px) // 2)
+    if hh * px_mm < 1.45:
+        return None
+    a, b = strip[:, rows - gap_px - 2 * hh : rows - gap_px - hh], strip[:, rows - hh :]
+    mid = strip.shape[0] // 2
+    if min((a[mid] > 0).mean(), (b[mid] > 0).mean()) < 0.6:
+        return None
+    one, two = describe(a, True, gap_px, px_mm, weights, p), describe(b, False, gap_px, px_mm, weights, p)
+    first = above_chance(compare(one, two, px_mm, weights, p)[0], chance_scores(one, two, px_mm, weights, p))
+    one, two = describe_scales(a, True, gap_px, px_mm, p), describe_scales(b, False, gap_px, px_mm, p)
+    second = above_chance(compare_scales(one, two, px_mm, p), chance_scales(one, two, px_mm, p, 6))
+    return float(first + second) / 2
+
+
 def rank(scores, chance, p=Params()):
     """Order candidates and say whether the winner can be trusted.
 
@@ -125,6 +224,8 @@ def rank(scores, chance, p=Params()):
 # How much the fibre score counts, how much the distance counts, and the bar an answer must pass against "none of
 # these". Fitted by fit_weights() on hidden gaps in PHerc. 139 and 172; see README.
 WEIGHTS = (0.973, 1.866, -7.716)
+# The same for the average of both readings, fitted on 401 gaps and tears in four scrolls; see README.
+WEIGHTS_TWO = (1.095, 1.746, -7.86)
 SAME_UM = 47.0  # two surfaces closer than this cannot be told apart
 MIN_CONFIDENCE = 0.8
 

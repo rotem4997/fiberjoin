@@ -1,0 +1,1 @@
+`places.json`: every place tried. `z1` is the fibre strength of the 0.4.0 reading, `z` the average with the second reading, `d` the distance in um from where the scan leads, `ok` the right wraps, `own` the strength of the source sheet against itself, `skip` why a place could not be measured. `rule.txt` was written before any of them was scored.

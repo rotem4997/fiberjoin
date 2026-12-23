@@ -18,6 +18,20 @@ BUCKET = "https://vesuvius-challenge-open-data.s3.amazonaws.com/"
 SIDES = ("below", "above", "right", "left")
 
 
+_SESSIONS = {}
+
+
+def _session():
+    """One set of open connections per process: a new connection for every small chunk is what costs the time."""
+    pid = os.getpid()
+    if pid not in _SESSIONS:
+        s = requests.Session()
+        s.mount("https://", requests.adapters.HTTPAdapter(pool_maxsize=32))
+        _SESSIONS.clear()
+        _SESSIONS[pid] = s
+    return _SESSIONS[pid]
+
+
 def _read(base, name, cache=None):
     base = base.rstrip("/")
     if base.startswith("s3://vesuvius-challenge-open-data/"):
@@ -32,7 +46,7 @@ def _read(base, name, cache=None):
         if attempt:
             time.sleep(2**attempt / 2)
         try:
-            r = requests.get(f"{base}/{name}", timeout=40)
+            r = _session().get(f"{base}/{name}", timeout=40)
         except requests.RequestException:
             if attempt == 5:
                 raise

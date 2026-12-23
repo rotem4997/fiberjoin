@@ -120,6 +120,23 @@ New in 0.5.0. A join that depends on one pixel should not be trusted, so `pieces
 - Stable does not mean right. How many wrong links the repeats catch is measured in the section above.
 - It costs time: about seven times the tests for each linked pair.
 
+### When the fibres are weak
+
+`match` now also tests the source sheet against itself across a pretended gap of the same size (`own_strength`, in standard deviations above chance). Below 1 it reports `fibres: weak`: the answer then rests mostly on following the scan. The limit was set on places used before, and then tried on 173 new ones: wraps w052-w060 and w073-w079 of PHerc0172 (54 tears, 68 hidden gaps), and hidden gaps in PHerc0009B (48) and PHerc0814 (3).
+
+| source sheet | places | fibres only | follow the scan | both |
+|---|---|---|---|---|
+| weak | 37 | 14 (38%) | 28 | 31 |
+| clear | 116 | 93 (80%) | 70 | 102 |
+| could not be tested | 20 | 10 | 12 | 15 |
+
+- So it tells where the fibres can be trusted, not whether the final answer is right. Even on weak sheets, all 6 answers `match` were right.
+- Weak places are found in both scrolls (12 of 112 in PHerc0172, 24 of 40 in PHerc0009B), so it is a matter of the place as well as the scroll. The places in PHerc0009B are new, but on wraps used before.
+- A second way to read the fibres (`--second-reading`: three thicknesses, all depths) was tried at the same 173 places with its rule fixed beforehand. It did not put the right wrap first more often (150 against 148, 7 gained and 5 lost). It said `match` more often, 98 times against 80, always right, but with the true wrap taken off the list it was wrong 4 times instead of once. So it is off unless you ask for it.
+- Masking the holes in the papyrus was tried as well and made the answers worse.
+
+[All places and the fixed rule](results/weak-fibres/).
+
 ### Version 0.2.0: hidden gaps and the first tears
 
 These numbers are for the 24 x 3 mm strip (`--small`). The larger strips were not measured on hidden gaps.

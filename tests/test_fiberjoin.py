@@ -6,7 +6,8 @@ import tifffile
 from scipy.ndimage import gaussian_filter1d
 
 from fiberjoin.cli import main
-from fiberjoin.core import Params, combine, fit_weights, rank
+from fiberjoin.core import (WEAK_FIBRES, Params, above_chance, chance_scales, combine, compare_scales, describe_scales, fit_weights, rank,
+                             self_strength)
 from fiberjoin.extend import CT, extend
 from fiberjoin.match import match, match_largest, point_collections
 from fiberjoin.pieces import Renderer, decide, facing, find_pieces, groups, holds, join_points, label_nodes, point_file
@@ -275,8 +276,35 @@ def test_reading_survives_a_short_server_failure(monkeypatch):
 
     monkeypatch.setattr(segment.time, "sleep", lambda s: None)
     answers = iter([503, 429, 200])
-    monkeypatch.setattr(segment.requests, "get", lambda *a, **k: Answer(next(answers)))
+    monkeypatch.setattr(segment.requests.Session, "get", lambda *a, **k: Answer(next(answers)))
     assert segment._read("https://x", "0") == b"ok"
-    monkeypatch.setattr(segment.requests, "get", lambda *a, **k: Answer(503))
+    monkeypatch.setattr(segment.requests.Session, "get", lambda *a, **k: Answer(503))
     with pytest.raises(segment.requests.HTTPError):
         segment._read("https://x", "0")
+
+
+def strip_of_fibres(seed, contrast, rows=560, cols=1300, depth=28):
+    rng = np.random.default_rng(seed)
+    across = gaussian_filter1d(rng.standard_normal(cols), 2)
+    img = 120 + across / across.std() * contrast + rng.normal(0, 12, (rows, cols))
+    return np.repeat(np.clip(img, 1, 255).astype(np.uint8)[None], depth, 0)
+
+
+def test_second_reading_knows_the_same_fibres_from_others():
+    a, other = strip_of_fibres(1, 6), strip_of_fibres(2, 6)
+    near = describe_scales(a[:, :160], True, 107, 0.0187)
+    scores, chance = [], []
+    for far in (a[:, 267:427], other[:, 267:427]):
+        b = describe_scales(far, False, 107, 0.0187)
+        scores.append(compare_scales(near, b, 0.0187))
+        chance += chance_scales(near, b, 0.0187)
+    same, different = above_chance(scores, chance)
+    assert same > 4 and same > different + 3
+
+
+def test_own_strength_tells_fibres_from_noise():
+    weights = Params().vertical_weights
+    assert self_strength(strip_of_fibres(3, 8), 160, 107, 0.0187, weights) > 3
+    noise = [self_strength(strip_of_fibres(k, 0), 160, 107, 0.0187, weights) for k in range(4, 9)]
+    assert np.median(noise) < WEAK_FIBRES
+    assert self_strength(strip_of_fibres(3, 8)[:, :200], 160, 107, 0.0187, weights) is None  # too few rows

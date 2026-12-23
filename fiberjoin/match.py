@@ -6,7 +6,8 @@ from dataclasses import replace
 
 import numpy as np
 
-from .core import MIN_CONFIDENCE, SAME_UM, Params, chance_scores, combine, compare, describe, rank
+from .core import (MIN_CONFIDENCE, SAME_UM, WEAK_FIBRES, WEIGHTS, WEIGHTS_TWO, Params, above_chance, chance_scales, chance_scores, combine,
+                   compare, compare_scales, describe, describe_scales, rank, self_strength)
 from .extend import extend
 from .segment import View
 
@@ -45,7 +46,8 @@ def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_m
     target = fit[0] * (u_edge + gap + h / 2 - t.mean()) + fit[1]
     voxel_mm = px / 2**source.level
     near = describe(strip, True, gap, px, weights, p)
-    scores, detail, skipped, chance = {}, {}, {}, []
+    near_two = describe_scales(strip, True, gap, px, p) if p.second else None
+    scores, detail, skipped, chance, scores_two, chance_two = {}, {}, {}, [], {}, []
     for c in candidates:
         if exclude and exclude(c.name):
             continue
@@ -68,6 +70,10 @@ def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_m
         s, mids, shift = compare(near, far_profile, px, weights, p)
         chance += chance_scores(near, far_profile, px, weights, p)
         scores[c.name] = s
+        if p.second:
+            far_two = describe_scales(a, False, gap, px, p)
+            scores_two[c.name] = compare_scales(near_two, far_two, px, p)
+            chance_two += chance_scales(near_two, far_two, px, p)
         links = []
         for m, k in zip(mids, shift):
             one, two = src.node(u_edge, v0 + m), far.node(u, v + m + k)
@@ -81,7 +87,10 @@ def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_m
     out["extension"] = None
     out["chance"] = [round(float(np.mean(chance)), 4), round(float(np.std(chance)), 4)] if chance else None
     if ct is not None and out["order"]:
-        _weigh(out, detail, scores, chance, source, edge, centre, side, gap_mm, candidates, ct, p)
+        strength = above_chance(list(scores.values()), chance)
+        if p.second:
+            strength = (strength + above_chance(list(scores_two.values()), chance_two)) / 2
+        _weigh(out, detail, list(scores), strength, source, edge, centre, side, gap_mm, candidates, ct, p)
     for k in ("strength", "margin"):
         if out[k] is not None:
             out[k] = round(out[k], 2)
@@ -97,6 +106,9 @@ def match_largest(source, edge, centre, side, gap_mm, candidates, p=Params(), ct
 
     A size is passed over when a strip leaves its segment, when the scan cannot be followed, or when fewer than
     four candidates are left. Without ct only the size in p is used, since the larger ones were not tested so.
+
+    "own_strength" says how clearly the source sheet
+    recognises itself across a gap of this size; "fibres" is "weak" when that is too little to expect much of a match.
     """
     if ct is None:
         return match(source, edge, centre, side, gap_mm, candidates, p, ct=ct, **options)
@@ -109,14 +121,30 @@ def match_largest(source, edge, centre, side, gap_mm, candidates, p=Params(), ct
             continue
         r["strip_mm"] = [width, strip]
         if r["extension"] == "followed" and len(r["order"]) >= 4:
-            return r
+            break
         last = r
-    if isinstance(last, ValueError):
-        raise last
-    return last
+    else:
+        r = last
+    if isinstance(r, ValueError):
+        raise r
+    own = _own_strength(source, edge, centre, side, gap_mm, replace(p, width=r["strip_mm"][0], strip=r["strip_mm"][1]))
+    r["own_strength"] = None if own is None else round(own, 2)
+    r["fibres"] = "unknown" if own is None else "weak" if own < WEAK_FIBRES else "clear"
+    return r
 
 
-def _weigh(out, detail, scores, chance, source, edge, centre, side, gap_mm, candidates, ct, p):
+def _own_strength(source, edge, centre, side, gap_mm, p):
+    px = source.px_mm
+    h, w, gap = (int(round(v / px)) for v in (p.strip, p.width, gap_mm))
+    view = View(source, side)
+    u_edge, v_mid = view.from_pixel(*((centre, edge) if view.swap else (edge, centre)))
+    want = min(2 * h + gap, u_edge + 1)
+    strip = view.window(u_edge + 1 - want, v_mid - w // 2, want, w)
+    weights = p.horizontal_weights if side in ("right", "left") else p.vertical_weights
+    return None if strip is None else self_strength(strip, h, gap, px, weights, p)
+
+
+def _weigh(out, detail, names, strength, source, edge, centre, side, gap_mm, candidates, ct, p):
     """Replace the fibre-only answer in `out` by the one that also follows the scan."""
     out.update(verdict="unsure", confidence=None, none_of_these=None, same_place=[], extension=None)
     try:
@@ -125,10 +153,8 @@ def _weigh(out, detail, scores, chance, source, edge, centre, side, gap_mm, cand
         out["extension"] = str(e)
         return
     segs = {c.name: c for c in candidates}
-    names = list(scores)
     apart = [float(np.median(segs[n].distance(followed))) * source.voxel_um for n in names]
-    strength = (np.array([scores[n] for n in names]) - np.mean(chance)) / (np.std(chance) + 1e-9)
-    prob = combine(strength, apart)
+    prob = combine(strength, apart, WEIGHTS_TWO if p.second else WEIGHTS)
     best = sorted(range(len(names)), key=lambda k: -prob[k])
     order = [names[k] for k in best]
     landing = np.array([two for _, two in detail[order[0]]["links"]])
