@@ -11,7 +11,7 @@ Two commands:
 - `fiberjoin match`: which wrap continues this one across a gap or a tear?
 - `fiberjoin pieces`: a sheet-switch checker such as [OneSheet](https://github.com/praysimanjuntak/onesheet) cut this trace; which pieces still belong together?
 
-Status: 0.3.0, a research prototype.
+Status: 0.4.0, a research prototype.
 
 ## Results
 
@@ -57,6 +57,25 @@ AndreasHad04 published [all 108 turns of PHerc0139](https://github.com/AndreasHa
 - Of the 13 tears in PHerc0139 where it said "match", the turns put both sides on one sheet in 11. The other two are unclear there.
 - The turns can be wrong too: the same method agreed with 96% of the hand annotations on another scroll, by its author's measure. Only 10 places on the official wraps are real changes of sheet by these turns, so that row says little about how well such changes are caught.
 
+### Twelve more cut traces, with joins that the unrolling disputes
+
+The same test on wraps w024 to w035, with every rule fixed beforehand: 191 cuts. Here the count is per cut, with the answers `pieces` gives. `likely` is new in 0.4.0: a second, weaker answer, kept apart from `join`.
+
+| answer | sides on the same sheet | sides on different sheets |
+|---|---|---|
+| `join` | 61 | **4** |
+| `likely` | 20 | **1** |
+| `unsure` | 86 | 14 |
+| `conflict` or `other sheet` | 3 | 2 |
+
+- So the unrolling disputes 5 of 86 links. It puts the two sides on different sheets at 21 cuts in all, and 5 of those 21 were linked.
+- All 5 lie near turns 32 to 34. The unrolling's README says that the published wraps count two more sheets than it does between w033 and w037, and that a mistake should be looked for there first.
+- The 5 were checked in slices of the 2.4 um scan (picture below). In none was the link shown to be wrong. In w035 1|2, w034 3|41 and w035 20|34 the link holds: a turn crosses a gap to another sheet, or the traced sheet has no turn of its own. In w033 37|43 it probably holds. w034 57|72 is crushed and stays undecided.
+- That check has limits. Claude, an AI model, judged the slices, not a papyrologist. The 5 were mixed with 9 other cuts and judged before it was known which was which. Of the 5 other cuts where the turns differ, it called 2 different and 3 not clearly so, and at least one of those 3 (w031 39|50) is a real change of sheet. So read it as "no error found", not as proof.
+- With the true wrap and its look-alikes hidden, neither answer linked anything to another wrap. On the six wraps above, which were used to choose the `likely` rule, it did so at 2 of 481 places, and `join` at none.
+
+![The five disputed joins: scan slices, the trace and the turns](docs/disputed-joins.jpg)
+
 ### Version 0.2.0: hidden gaps and the first tears
 
 These numbers are for the 24 x 3 mm strip (`--small`). The larger strips were not measured on hidden gaps.
@@ -94,7 +113,7 @@ How this was done:
 - "Right" means the same wrap as the official trace, or a trace within 47 um of it. The official trace itself can be wrong at a tear. Neighbouring wraps often share a tear, so the cases are not independent.
 - Papyrus Profile Transport was made for repairing surfaces, not for choosing a wrap. Its `adaptive` mode is used because it did best of its five on the first 132 cases.
 - An earlier test emptied the gap artificially and made the fibres look better than following the scan. Real tears did not confirm that.
-- The joins load into the spiral fitter. Two short fits on a CPU, one run each, showed no clear gain or loss in fitted area.
+- The joins load into the spiral fitter, but have not been shown to improve a fit. Two short fits on a CPU were too short to settle and had no sheet directions from the scan, so they say nothing either way. A better test is running.
 - It needs surface volumes of both patches at the same pixel size.
 
 ## Example: a trace that changes sheet
@@ -140,7 +159,8 @@ It prints the ranked candidates, `confidence`, `none_of_these` (the chance that 
 
 `segments.json` lists the neighbouring wraps and the scan, as above, with the scan at level 0. The trace must be the mesh before it was cut. If it has no surface volume, one is built from the scan in `--work` and kept for the next run. Each pair of pieces gets one answer:
 
-- `join`: both sides agree at one width and no confident test disagrees. Only these are written.
+- `join`: both sides agree at one width and no confident test disagrees. Only these go into `--points`.
+- `likely`: not so, but the evidence of two opposite tests, averaged, points to the trace itself. Less certain; written only if you ask, to its own file, with `--likely likely.json`.
 - `unsure`, `other sheet` (a confident test led to another wrap) or `conflict` (both).
 - `not testable`: too little surface.
 
@@ -173,7 +193,7 @@ The idea is not new. David and Sean described a "fiber fingerprint" in the Vesuv
 
 The surface extension is Papyrus Profile Transport by r-echeverri, with a thin-plate fill by nestorvfx (both MIT, licences in `fiberjoin/_ppt/`). AndreasHad04 published the separate unrolling used as a check. ghostkit by EconLearn listed the w068/w069 overlap.
 
-`pieces` grew out of feedback from praysimanjuntak, author of OneSheet, who sent a cut trace to try. [windcon](https://github.com/praysimanjuntak/windcon), by the same author, also makes same-winding points for the spiral fitter, by following sheets through slices of the scan. It needs no existing patches; fiberjoin starts from patches that already exist and compares their fibres. The two have not been compared yet.
+`pieces` grew out of feedback from praysimanjuntak, author of OneSheet, who sent a cut trace to try. [windcon](https://github.com/praysimanjuntak/windcon), by the same author, also makes same-winding points for the spiral fitter, by following sheets through slices of the scan. It needs no existing patches; fiberjoin starts from patches that already exist and compares their fibres. A side-by-side comparison is under way.
 
 Data: Vesuvius Challenge open data. The code was written with Claude.
 
