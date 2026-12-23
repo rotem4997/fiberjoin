@@ -76,17 +76,37 @@ The same test on wraps w024 to w035, with every rule fixed beforehand: 191 cuts.
 | answer | sides on the same sheet | sides on different sheets |
 |---|---|---|
 | `join` | 61 | **4** |
-| `likely` | 20 | **1** |
-| `unsure` | 86 | 14 |
+| `likely` | 20 | **0** |
+| `unsure` | 86 | 15 |
 | `conflict` or `other sheet` | 3 | 2 |
 
-- So the unrolling disputes 5 of 86 links. It puts the two sides on different sheets at 21 cuts in all, and 5 of those 21 were linked.
+- So the unrolling disputes 4 of 85 links. It puts the two sides on different sheets at 21 cuts in all.
+- Version 0.4.0 also called a fifth disputed cut, w035 1|2, `likely`. That came from an error in the rule, corrected in 0.5.0 (see the next section). It is now `unsure`.
 - All 5 lie near turns 32 to 34. The unrolling's README says that the published wraps count two more sheets than it does between w033 and w037, and that a mistake should be looked for there first.
 - The 5 were checked in slices of the 2.4 um scan (picture below). In none was the link shown to be wrong. In w035 1|2, w034 3|41 and w035 20|34 the link holds: a turn crosses a gap to another sheet, or the traced sheet has no turn of its own. In w033 37|43 it probably holds. w034 57|72 is crushed and stays undecided.
 - That check has limits. Claude, an AI model, judged the slices, not a papyrologist. The 5 were mixed with 9 other cuts and judged before it was known which was which. Of the 5 other cuts where the turns differ, it called 2 different and 3 not clearly so, and at least one of those 3 (w031 39|50) is a real change of sheet. So read it as "no error found", not as proof.
 - With the true wrap and its look-alikes hidden, neither answer linked anything to another wrap. On the six wraps above, which were used to choose the `likely` rule, it did so at 2 of 481 places, and `join` at none.
 
 ![The five disputed joins: scan slices, the trace and the turns](docs/disputed-joins.jpg)
+
+### Does it join pieces that do not belong together?
+
+This is the test that matters most, so its last run used twelve wraps never used before (w036 to w039, w050, w053 to w059) and rules fixed beforehand. The cuts are real OneSheet cuts, 15 per wrap.
+
+- A **right** cut: both pieces lie on the same official wrap.
+- A **wrong** cut: the same place, but beyond the cut the trace runs on along the next or the previous wrap, as it does after a real change of sheet. Places where the two wraps lie within 80 um of each other were left out.
+
+| | tested | `join` | `likely` |
+|---|---|---|---|
+| right cuts | 180 | 69 (58 after the repeats) | 19 (15) |
+| wrong cuts, all wraps in the list | 438 | **0** | **0** |
+| wrong cuts, the true wraps missing from the list | 438 | **0** | **0** |
+
+- It joins about a third of the cuts that should be joined (58 of 180) and says nothing about most of the others.
+- None of 438 does not mean never: a true rate of about 0.7% could still give this result, and more if the places are not independent. They are not, since each cut gives up to four wrong ones.
+- Do the repeats described below remove wrong links? At the released limit there were none to remove. With the limit lowered to 0.5 and the true wraps missing, 6 of 13 wrong joins survived the repeats, against 85 of 96 right ones. At 0.65 it was 1 of 5 against 78 of 92. So they catch about half or more, at the price of 1 right join in 6 to 9. The numbers of wrong joins are small.
+- A trial run on w024 to w035 found an error in the `likely` rule of 0.4.0. A wrap that lay with the trace on one side of the cut was counted as the trace on both. At a real change of sheet this could link the pieces: up to 7 of 160 wrong cuts, depending on how ties fall. Corrected in 0.5.0, it is 0 of 160, with no right link lost. `join` was not affected. If you used `--likely` in 0.4.0, run it again.
+- "Right" is the official trace, in one scroll. Changes of sheet inside crushed papyrus, with less than 80 um between the wraps, are not covered.
 
 ### Does a join hold when the input moves?
 
@@ -95,12 +115,12 @@ New in 0.5.0. A join that depends on one pixel should not be trusted, so `pieces
 | w024 to w035 | at first | hold in all six | of these, disputed by the unrolling |
 |---|---|---|---|
 | `join` | 65 | **49** | 3 |
-| `likely` | 21 | **15** | 1 |
+| `likely` | 20 | **15** | 0 |
 
 - The repeats tell something new: joins that held in five of the moves also held in the sixth in 294 of 300 cases. The others did in 51 of 90.
-- A fifth disputed join, w033 37|43, held in only one of six. It was already the least certain of the four that seemed right.
+- The fourth disputed join, w033 37|43, held in only one of six. It was already the least certain of the four that seemed right.
 - On the trace in 54 pieces, 10 of 12 joins hold. Two that were known to come and go, 12 with 44 (`join`) and 12 with 51 (`likely`), are both caught. One of the 11 that had held in three runs, 12 with 46, fell to `likely` in one repeat and is now `unstable` too.
-- Stable does not mean right: a wrong link can be stable as well. No link shown to be wrong was among these, so this test cannot say how many wrong ones the repeats would catch.
+- Stable does not mean right. How many wrong links the repeats catch is measured in the section above.
 - It costs time: about seven times the tests for each linked pair.
 
 ### Version 0.2.0: hidden gaps and the first tears

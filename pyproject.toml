@@ -12,7 +12,7 @@ license = { text = "MIT" }
 dependencies = ["numpy", "scipy", "tifffile", "requests"]
 
 [project.optional-dependencies]
-compressed = ["numcodecs"]
+compressed = ["numcodecs", "imagecodecs"]
 test = ["pytest"]
 
 [project.scripts]
