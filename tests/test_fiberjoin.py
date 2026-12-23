@@ -321,3 +321,11 @@ def test_the_scan_alone_joins_only_where_it_is_plain():
     assert decide([one("a", verdict="unsure", strength=1.0, near=130.0)]) == "unsure"  # one side only
     assert decide([one("a", verdict="unsure", strength=1.0, near=130.0), one("b", verdict="unsure", strength=1.0, near=130.0),
                    one("b", same=False, size="6x2")]) == "other sheet"
+
+
+def test_no_join_where_the_listed_wraps_overlap():
+    a, b = one("a"), one("b")
+    assert decide([a | dict(same_place=["w1"]), b | dict(same_place=["w1"])]) == "join"  # the published copy of the trace
+    assert decide([a | dict(same_place=["w1"]), b | dict(same_place=["w2"])]) == "unsure"  # it changes wraps at the cut
+    assert decide([a | dict(same_place=["w1"]), b]) == "unsure"
+    assert decide([a | dict(same_place=["w1", "w2"]), b | dict(same_place=["w1", "w2"])]) == "unsure"  # two wraps on one sheet

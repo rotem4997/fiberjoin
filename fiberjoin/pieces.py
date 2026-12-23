@@ -242,6 +242,18 @@ def led_both_ways(tests):
     return float(np.mean(logit)) > 0
 
 
+def wraps_overlap(tests):
+    """Do the listed wraps disagree about which of them the trace lies on? On one sheet the trace has at most one listed
+    wrap with it, the same on both sides. Otherwise it changes from one to another at the cut, or two listed wraps lie on
+    each other there and one of them is wrong. Either way the list cannot be trusted at this place."""
+    with_trace = {}
+    for t in tests:
+        if t.get("same"):
+            with_trace.setdefault(t["source"], set()).update({t.get("winner", "trace"), *t["same_place"]} - {"trace"})
+    sides = list(with_trace.values())
+    return any(len(s) > 1 for s in sides) or any(s != sides[0] for s in sides)
+
+
 def decide(tests):
     """join: at one strip size both pieces lead to each other, and no confident test points elsewhere; or the scan leads
     from each to the other, see led_both_ways().
@@ -253,9 +265,11 @@ def decide(tests):
     ran = [t for t in tests if "verdict" in t]
     if not ran:
         return "not testable"
-    if yes or no:
-        return ("conflict" if no else "join") if yes else "other sheet"
-    if led_both_ways(ran):
+    if no:
+        return "conflict" if yes else "other sheet"
+    if wraps_overlap(ran):
+        return "unsure"
+    if yes or led_both_ways(ran):
         return "join"
     back = {"below": "above", "right": "left"}
     pairs = ((t, u) for t in ran for u in ran if back.get(t["side"]) == u["side"] and t["size"] == u["size"] and t["source"] == u["target"])
