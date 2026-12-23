@@ -329,3 +329,9 @@ def test_no_join_where_the_listed_wraps_overlap():
     assert decide([a | dict(same_place=["w1"]), b | dict(same_place=["w2"])]) == "unsure"  # it changes wraps at the cut
     assert decide([a | dict(same_place=["w1"]), b]) == "unsure"
     assert decide([a | dict(same_place=["w1", "w2"]), b | dict(same_place=["w1", "w2"])]) == "unsure"  # two wraps on one sheet
+
+
+def test_no_join_where_the_scan_leads_off_the_trace():
+    assert decide([one("a", own=49.0), one("b", own=49.0)]) == "join"
+    assert decide([one("a", own=88.0, strength=3.5), one("b", own=20.0)]) == "unsure"
+    assert decide([one("a", own=88.0, strength=3.5), one("a", own=20.0, size="2x1"), one("a", own=21.0, size="4x1.5"), one("b")]) == "join"  # one odd width

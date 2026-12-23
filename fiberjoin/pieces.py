@@ -254,6 +254,18 @@ def wraps_overlap(tests):
     return any(len(s) > 1 for s in sides) or any(s != sides[0] for s in sides)
 
 
+def off_the_trace(tests):
+    """Does the scan, from either piece, lead to a place more than LANDS_AT_WORST from the other piece? Two turns of the
+    papyrus are about 100 um apart, so that is half way to the next sheet. There the fibres can agree on the wrong sheet:
+    a neighbour 90 um away has matched with fibres 3 standard deviations above chance, from both sides."""
+    apart = {}
+    for t in tests:
+        if "candidates" in t:
+            same = {"trace", *t["same_place"]} if t["same"] else {"trace"}
+            apart.setdefault(t["source"], []).append(min(t["candidates"][n][1] for n in same if n in t["candidates"]))
+    return any(np.median(a) >= LANDS_AT_WORST for a in apart.values())
+
+
 def decide(tests):
     """join: at one strip size both pieces lead to each other, and no confident test points elsewhere; or the scan leads
     from each to the other, see led_both_ways().
@@ -267,7 +279,7 @@ def decide(tests):
         return "not testable"
     if no:
         return "conflict" if yes else "other sheet"
-    if wraps_overlap(ran):
+    if wraps_overlap(ran) or off_the_trace(ran):
         return "unsure"
     if yes or led_both_ways(ran):
         return "join"
