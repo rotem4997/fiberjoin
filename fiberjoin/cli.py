@@ -207,13 +207,15 @@ def run_pieces(args):
     except (ValueError, FileNotFoundError) as e:
         sys.exit(f"fiberjoin: {e}")
     for r in report["pairs"]:
-        if r["decision"] == "join":
-            print("join", *r["pieces"], f"({r['tests_that_match']} tests)")
+        if r["decision"] in links:
+            print(r["decision"], *r["pieces"], f"({r['tests_that_match']} tests)")
     count = {}
     for r in report["pairs"]:
         count[r["decision"]] = count.get(r["decision"], 0) + 1
     print(json.dumps({"pairs": count, "groups": report["groups"]}, indent=1))
-    Path(args.points).write_text(json.dumps(point_file(links, args.scale), indent=1))
+    Path(args.points).write_text(json.dumps(point_file(links["join"], args.scale), indent=1))
+    if args.likely:
+        Path(args.likely).write_text(json.dumps(point_file(links["likely"], args.scale), indent=1))
     if args.report:
         Path(args.report).write_text(json.dumps(report, indent=1))
 
@@ -238,6 +240,7 @@ def main(argv=None):
     c.add_argument("--trace", required=True, help="the trace before it was cut (tifxyz)")
     c.add_argument("--pieces", required=True, help="folder that holds the pieces (tifxyz)")
     c.add_argument("--points", required=True, help="write the joins here, as a VC3D point collection")
+    c.add_argument("--likely", help="write the less certain joins here, apart from the others")
     c.add_argument("--report", help="write every test here")
     c.add_argument("--volume", help="surface volume of the trace, if it has one")
     c.add_argument("--work", default="trace-surface.zarr", help="where to build the surface volume otherwise")

@@ -190,8 +190,17 @@ def test_facing_pieces_are_found_on_every_side():
     assert (1, 2, "right") not in found
 
 
-def one(source, same=True, verdict="match", size="3x1"):
-    return dict(source=source, target="b" if source == "a" else "a", size=size, verdict=verdict, same=same)
+def one(source, same=True, verdict="match", size="3x1", strength=0.0):
+    return dict(source=source, target="b" if source == "a" else "a", size=size, verdict=verdict, same=same, same_place=[],
+                side="below" if source == "a" else "above", candidates=dict(trace=[strength, 20.0], w1=[0.0, 130.0], w2=[0.5, 260.0]))
+
+
+def test_two_sides_together_are_reported_apart():
+    # one side is convincing and the other is not; averaged they are
+    assert decide([one("a", strength=6), one("b", verdict="unsure", strength=2)]) == "likely"
+    assert decide([one("a", strength=6), one("b", verdict="unsure", strength=2, size="6x2")]) == "unsure"
+    assert decide([one("a", strength=6), one("b", verdict="unsure", strength=2), one("b", same=False)]) == "other sheet"
+    assert decide([one("a", verdict="unsure"), one("b", verdict="unsure", strength=-3)]) == "unsure"
 
 
 def test_pieces_join_only_when_both_sides_agree():

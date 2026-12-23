@@ -1,7 +1,8 @@
 """Put the pieces of a cut trace back together.
 
 A sheet-switch checker such as OneSheet cuts a trace where it may jump to another sheet. Some cuts are false alarms.
-Every pair of pieces that face each other is tested here from both sides, and joined only when both sides agree.
+Every pair of pieces that face each other is tested here from both sides, and joined only when both sides agree. Pairs
+where only the two sides taken together are convincing are reported apart, as likely.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ import tifffile
 from scipy.ndimage import binary_erosion, distance_transform_edt, map_coordinates, uniform_filter
 from scipy.spatial import cKDTree
 
-from .core import Params
+from .core import MIN_CONFIDENCE, Params, combine
 from .extend import CT
 from .match import match
 from .segment import Segment, _read
@@ -76,19 +77,29 @@ def facing(labels, node_mm, height_mm, width_mm):
         grid = labels if side in ("below", "above") else labels.T
         if side in ("above", "left"):
             grid = grid[::-1]
-        ids = [i for i in np.unique(grid) if i and (grid == i).sum() >= h * w * 0.6]
-        cover = {i: uniform_filter((grid == i).astype("f4"), (h, w), mode="constant") for i in ids}
-        for a in ids:
-            for b in ids:
-                for g in range(1, int(MAX_GAP_MM / node_mm) + 1) if a != b else ():
+        reach, box = int(MAX_GAP_MM / node_mm), {}
+        for i in np.unique(grid[grid > 0]):
+            rows, cols = np.nonzero(grid == i)
+            if len(rows) >= h * w * 0.6:
+                box[i] = rows.min(), rows.max(), cols.min(), cols.max()
+        for a, (top, bottom, left, right) in box.items():
+            # everything that can face `a` lies in this window
+            r0, c0 = max(top - 3 * h, 0), max(left - w, 0)
+            part = grid[r0 : bottom + reach + 4 * h, c0 : right + w + 1]
+            near = uniform_filter((part == a).astype("f4"), (h, w), mode="constant")
+            for b in np.unique(part[part > 0]):
+                if b == a or b not in box:
+                    continue
+                far = uniform_filter((part == b).astype("f4"), (h, w), mode="constant")
+                for g in range(1, reach + 1):
                     s = h + g
-                    if 2 * h + s >= len(grid):
+                    if 2 * h + s >= len(part):
                         break
-                    both = np.minimum(cover[a][h : -s - h], cover[b][h + s : -h])
+                    both = np.minimum(near[h : -s - h], far[h + s : -h])
                     if both.max() >= COVER:
                         i, j = np.unravel_index(both.argmax(), both.shape)
-                        edge = i + h + h // 2 - 1
-                        out[int(a), int(b), side] = (int(len(grid) - 1 - edge if side in ("above", "left") else edge), int(j), g)
+                        edge = r0 + i + h + h // 2 - 1
+                        out[int(a), int(b), side] = (int(len(grid) - 1 - edge if side in ("above", "left") else edge), int(c0 + j), g)
                         break
     return out
 
@@ -177,17 +188,34 @@ def _test(job):
     own = next(c for c in r["candidates"] if c["name"] == trace.name)
     return {**row, "verdict": r["verdict"], "confidence": r["confidence"], "winner": r["order"][0],
             "same": r["order"][0] == trace.name or trace.name in r["same_place"],
-            "strength": own["strength"], "from_extension_um": own["from_extension_um"]}
+            "strength": own["strength"], "from_extension_um": own["from_extension_um"], "same_place": r["same_place"],
+            "candidates": {c["name"]: [c["strength"], c["from_extension_um"]] for c in r["candidates"]}}
+
+
+def together(one, two, own="trace"):
+    """Do two opposite tests of one cut, averaged before the decision, point to the trace itself?"""
+    names = sorted(set(one["candidates"]) & set(two["candidates"]))
+    a, b = (np.array([t["candidates"][n] for n in names]) for t in (one, two))
+    apart = np.sqrt((a[:, 1] + 37) * (b[:, 1] + 37)) - 37
+    p = combine((a[:, 0] + b[:, 0]) / 2, apart)[:-1]
+    same = {own, *one["same_place"], *two["same_place"]}
+    return names[int(p.argmax())] in same and float(sum(p[k] for k, n in enumerate(names) if n in same)) >= MIN_CONFIDENCE
 
 
 def decide(tests):
-    """join: at one strip size both pieces lead to each other, and no confident test points elsewhere."""
+    """join: at one strip size both pieces lead to each other, and no confident test points elsewhere.
+    likely: not so, but two opposite tests do when their evidence is averaged. These are less certain."""
     sure = [t for t in tests if t.get("verdict") == "match"]
     yes = any(len({t["source"] for t in sure if t["same"] and t["size"] == size}) == 2 for size in SIZES)
     no = any(not t["same"] for t in sure)
-    if not any("verdict" in t for t in tests):
+    ran = [t for t in tests if "verdict" in t]
+    if not ran:
         return "not testable"
-    return ("conflict" if no else "join") if yes else ("other sheet" if no else "unsure")
+    if yes or no:
+        return ("conflict" if no else "join") if yes else "other sheet"
+    back = {"below": "above", "right": "left"}
+    pairs = ((t, u) for t in ran for u in ran if back.get(t["side"]) == u["side"] and t["size"] == u["size"] and t["source"] == u["target"])
+    return "likely" if any(together(t, u) for t, u in pairs) else "unsure"
 
 
 def join_points(trace, labels, a, b, node_mm, n=8):
@@ -257,17 +285,17 @@ def rejoin(trace_path, folder, segments, voxel_um, level, ct_url, ct_scale, cach
     whole = np.where((labels[1:, 1:] == labels[:-1, :-1]) & (labels[1:, :-1] == labels[:-1, 1:]) & (labels[1:, 1:] == labels[1:, :-1]),
                      labels[1:, 1:], 0)  # cells whose four corners are in one piece
     area = np.bincount(whole.ravel(), minlength=len(names) + 1)[1:] * node_mm**2 / 100
-    rows, links = [], []
+    rows, links = [], {"join": [], "likely": []}
     for (a, b), ts in sorted(pairs.items()):
         row = dict(pieces=[a, b], decision=decide(ts))
-        if row["decision"] == "join":
+        if row["decision"] in links:
             ran = [t for t in ts if "verdict" in t]
             good = [t for t in ran if t["verdict"] == "match" and t["same"]]
             row.update(tests_that_match=f"{len(good)}/{len(ran)}", median_strength=float(np.median([t["strength"] for t in ran])))
             pts = join_points(xyz, labels, names.index(a) + 1, names.index(b) + 1, node_mm)
-            links.append((a, b, pts))
+            links[row["decision"]].append((a, b, pts))
         rows.append({**row, "tests": ts})
-    return dict(pairs=rows, groups=groups(names, [(a, b) for a, b, _ in links]),
+    return dict(pairs=rows, groups=groups(names, [(a, b) for a, b, _ in links["join"]]),
                 area_cm2={n: round(float(s), 2) for n, s in zip(names, area)}), links
 
 
