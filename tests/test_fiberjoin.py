@@ -1,0 +1,171 @@
+import json
+
+import numpy as np
+import pytest
+import tifffile
+from scipy.ndimage import gaussian_filter1d
+
+from fiberjoin.cli import main
+from fiberjoin.core import Params, combine, fit_weights, rank
+from fiberjoin.extend import CT, extend
+from fiberjoin.match import match, point_collections
+from fiberjoin.segment import SIDES, Segment
+
+H, W, NODE = 900, 1600, 10
+
+
+def write_sheet(root, name, seed, z, axis):
+    """A flat sheet whose fibres run along `axis`, with noise that differs everywhere."""
+    rng = np.random.default_rng(seed)
+    across = gaussian_filter1d(rng.standard_normal(H if axis == 1 else W), 2)
+    across = across / across.std() * 12
+    img = 120 + (across[:, None] if axis == 1 else across[None]) + rng.normal(0, 12, (H, W))
+    vol = np.repeat(np.clip(img, 1, 255).astype(np.uint8)[None], 28, 0)
+    d = root / name
+    (d / "vol/1").mkdir(parents=True)
+    (d / "vol/1/.zarray").write_text(json.dumps(dict(zarr_format=2, shape=[28, H, W], chunks=[28, 128, 128], dtype="|u1",
+                                                     compressor=None, fill_value=0, order="C", filters=None, dimension_separator="/")))
+    pad = np.zeros((28, -(-H // 128) * 128, -(-W // 128) * 128), np.uint8)
+    pad[:, :H, :W] = vol
+    for i in range(pad.shape[1] // 128):
+        for j in range(pad.shape[2] // 128):
+            f = d / f"vol/1/0/{i}/{j}"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(pad[:, i * 128 : i * 128 + 128, j * 128 : j * 128 + 128].tobytes())
+    rows, cols = np.mgrid[0 : H // NODE, 0 : W // NODE].astype(np.float32) * 2 * NODE + 100
+    (d / "mesh").mkdir()
+    for n, a in dict(x=cols, y=rows, z=np.full_like(rows, z)).items():
+        tifffile.imwrite(d / f"mesh/{n}.tif", a)
+    return dict(name=name, mesh=str(d / "mesh"), volume=str(d / "vol"))
+
+
+def sheets(root, axis):
+    return [write_sheet(root, f"s{k}", k, 1000 + 20 * k, axis) for k in range(6)]
+
+
+@pytest.fixture(scope="module")
+def vertical(tmp_path_factory):
+    return sheets(tmp_path_factory.mktemp("v"), 0)
+
+
+@pytest.fixture(scope="module")
+def horizontal(tmp_path_factory):
+    return sheets(tmp_path_factory.mktemp("h"), 1)
+
+
+def load(spec):
+    return [Segment(s["name"], s["mesh"], s["volume"], 9.362) for s in spec]
+
+
+SMALL = Params(width=14.0)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_right_sheet_wins_on_every_side(side, vertical, horizontal):
+    segs = load(horizontal if side in ("right", "left") else vertical)
+    edge, centre = {"below": (350, 800), "above": (550, 800), "right": (700, 450), "left": (900, 450)}[side]
+    r = match(segs[2], edge, centre, side, 2.0, segs, SMALL)
+    assert r["order"][0] == "s2" and r["verdict"] == "match"
+    # each link starts at the edge and lands about one gap further on, in the right direction
+    k = 0 if side in ("right", "left") else 1
+    step = np.array([b[k] - a[k] for a, b in r["links"]]) * 9.362 / 1000
+    assert len(step) and np.all(np.sign(step) == (1 if side in ("below", "right") else -1))
+    assert np.all(abs(abs(step) - 2.0) < 0.4)
+
+
+def test_unsure_when_the_true_sheet_is_missing(vertical):
+    segs = load(vertical)
+    verdicts = [match(segs[k], 350, 800, "below", 2.0, segs[:k] + segs[k + 1 :], SMALL)["verdict"] for k in range(6)]
+    assert verdicts.count("unsure") == 6
+
+
+def test_winner_must_beat_chance_and_the_runner_up():
+    chance = [0.08, 0.1, 0.12]
+    assert rank({"a": 0.5, "b": 0.1}, chance)["verdict"] == "match"
+    assert rank({"a": 0.5, "b": 0.49}, chance)["verdict"] == "unsure"
+    assert rank({"a": 0.13, "b": 0.05}, chance)["verdict"] == "unsure"
+    assert rank({}, [])["order"] == []
+
+
+def test_points_hold_only_confident_links(vertical):
+    segs = load(vertical)
+    r = match(segs[1], 350, 800, "below", 2.0, segs, SMALL)
+    doc = point_collections([r, {**r, "verdict": "unsure"}], scale=0.5)
+    assert len(doc["collections"]) == len(r["links"]) > 0
+    ids = [i for c in doc["collections"].values() for i in c["points"]]
+    assert len(ids) == len(set(ids)) == 2 * len(r["links"])
+    first = next(iter(doc["collections"]["0"]["points"].values()))
+    assert first["p"] == pytest.approx([x / 2 for x in r["links"][0][0]])
+
+
+def test_bad_place_is_reported(vertical):
+    segs = load(vertical)
+    with pytest.raises(ValueError):
+        match(segs[0], 20, 800, "below", 2.0, segs, SMALL)
+
+
+def test_command_line(vertical, tmp_path, capsys):
+    cfg = tmp_path / "segments.json"
+    cfg.write_text(json.dumps(dict(voxel_um=9.362, segments=vertical)))
+    pts = tmp_path / "p.json"
+    main(["match", str(cfg), "--source", "s3", "--side", "below", "--edge", "350", "--centre", "800", "--gap", "2",
+          "--include-source", "--points", str(pts)])
+    assert json.loads(capsys.readouterr().out)["order"][0] == "s3"
+    assert json.loads(pts.read_text())["collections"]
+
+
+class FlatScan:
+    """A scan of the test sheets: a bright layer every 20 voxels in z."""
+
+    scale = 1.0
+
+    def sample(self, xyz):
+        z = (xyz[..., 2] - 1000 + 10) % 20 - 10
+        return (200 * np.exp(-((z / 3) ** 2))).astype(np.float32)
+
+
+@pytest.mark.parametrize("side", SIDES)
+def test_following_the_scan_lands_on_the_same_sheet(side, vertical):
+    seg = load(vertical)[2]
+    edge, centre = {"below": (350, 800), "above": (550, 800), "right": (700, 450), "left": (900, 450)}[side]
+    followed, plate = extend(seg, edge, centre, side, 2.0, 12.0, FlatScan())
+    assert np.abs(followed[:, 2] - 1040).max() < 2 and np.abs(plate[:, 2] - 1040).max() < 2
+    k = 0 if side in ("right", "left") else 1
+    moved = (np.median(followed[:, k]) - (100 + 2 * edge)) * 9.362 / 1000
+    assert abs(moved * (1 if side in ("below", "right") else -1) - 2.0) < 0.4
+
+
+def test_match_with_scan_and_without_the_true_sheet(vertical):
+    segs = load(vertical)
+    r = match(segs[2], 350, 800, "below", 2.0, segs, SMALL, ct=FlatScan())
+    assert r["order"][0] == "s2" and r["verdict"] == "match" and r["confidence"] > 0.9
+    r = match(segs[2], 350, 800, "below", 2.0, segs[:2] + segs[3:], SMALL, ct=FlatScan())
+    assert r["verdict"] == "unsure" and r["none_of_these"] > 0.5
+
+
+def test_scan_samples_match_the_array(tmp_path):
+    data = np.random.default_rng(0).integers(0, 255, (20, 24, 28), np.uint8)
+    (tmp_path / ".zarray").write_text(json.dumps(dict(shape=data.shape, chunks=[8, 8, 8], dtype="|u1", compressor=None,
+                                                      fill_value=0, order="C", filters=None, dimension_separator=".")))
+    pad = np.pad(data, ((0, 4), (0, 0), (0, 4)))
+    for i, j, k in np.ndindex(3, 3, 4):
+        (tmp_path / f"{i}.{j}.{k}").write_bytes(pad[i * 8 : i * 8 + 8, j * 8 : j * 8 + 8, k * 8 : k * 8 + 8].tobytes())
+    got = CT(str(tmp_path)).sample(np.array([[5.0, 6, 7], [7.5, 7, 8], [3, 7.25, 15]]))
+    want = [data[7, 6, 5], data[8, 7, 7:9].mean(), 0.75 * data[15, 7, 3] + 0.25 * data[15, 8, 3]]
+    assert got == pytest.approx(want, abs=1e-3)
+
+
+def test_both_kinds_of_evidence_count():
+    p = combine([6, 0, 0], [20, 20, 200])
+    assert p.argmax() == 0 and p.sum() == pytest.approx(1)
+    assert combine([0, 0], [150, 150]).argmax() == 2  # none of these
+
+
+def test_fitted_weights_have_the_right_sign():
+    rng = np.random.default_rng(1)
+    cases = []
+    for _ in range(40):
+        right = np.arange(6) == rng.integers(6)
+        cases.append((rng.normal(0, 1, 6) + 4 * right, np.where(right, 20, 150) * rng.uniform(0.6, 1.6, 6), right))
+    a, b, _ = fit_weights(cases)
+    assert a > 0 and b > 0

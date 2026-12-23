@@ -1,0 +1,131 @@
+"""Find which candidate surface continues a source surface across a gap."""
+from __future__ import annotations
+
+import time
+
+import numpy as np
+
+from .core import MIN_CONFIDENCE, SAME_UM, Params, chance_scores, combine, compare, describe, rank
+from .extend import extend
+from .segment import View
+
+MIN_COVER = 0.8
+
+
+def _cover(a):
+    return float((a[a.shape[0] // 2] > 0).mean())
+
+
+def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_mm=3.0, exclude=None, ct=None):
+    """edge: last source pixel before the gap, along the side's axis. centre: position along the edge.
+
+    Where the far side lies is guessed by extending the source mesh in a straight line, so only the source
+    and the candidates' own meshes are used. exclude(name) can drop candidates.
+
+    With ct, the scan the meshes were traced on, the source sheet is also followed through the gap, and the fibre
+    match is weighed against how far each candidate lies from where that ends.
+    """
+    px = source.px_mm
+    h, w, gap = (int(round(v / px)) for v in (p.strip, p.width, gap_mm))
+    weights = p.horizontal_weights if side in ("right", "left") else p.vertical_weights
+    src = View(source, side)
+    u_edge, v_mid = src.from_pixel(*((centre, edge) if src.swap else (edge, centre)))
+    u0, v0 = u_edge + 1 - h, v_mid - w // 2
+    strip = src.window(u0, v0, h, w)
+    if strip is None or _cover(strip) < MIN_COVER:
+        raise ValueError("the source strip leaves the segment or is mostly empty")
+    us = np.arange(u0, u0 + h, source.per_node)
+    nodes = [(u, src.node(u, v_mid)) for u in us]
+    nodes = [(u, n) for u, n in nodes if n is not None]
+    if len(nodes) < 4:
+        raise ValueError("the source mesh has a hole at the edge")
+    t = np.array([u for u, _ in nodes])
+    fit = np.polyfit(t - t.mean(), np.array([n for _, n in nodes]), 1)
+    target = fit[0] * (u_edge + gap + h / 2 - t.mean()) + fit[1]
+    voxel_mm = px / 2**source.level
+    near = describe(strip, True, gap, px, weights, p)
+    scores, detail, skipped, chance = {}, {}, {}, []
+    for c in candidates:
+        if exclude and exclude(c.name):
+            continue
+        if abs(c.px_mm - px) > 0.02 * px:
+            raise ValueError(f"{c.name}: pixel size differs from the source")
+        d, pixel = c.nearest(target)
+        if d * voxel_mm > max_dist_mm:
+            skipped[c.name] = f"{d * voxel_mm:.1f} mm away"
+            continue
+        far = View(c, side)
+        u, v = far.from_pixel(*pixel)
+        # a separate patch may start right at the gap: keep the strip inside its canvas
+        u = int(np.clip(round(u - h / 2), 0, max(far.length - h, 0)))
+        v = int(np.clip(round(v - w / 2), 0, max(far.width - w, 0)))
+        a = far.window(u, v, h, w)
+        if a is None or _cover(a) < MIN_COVER:
+            skipped[c.name] = "too little surface at the expected place"
+            continue
+        far_profile = describe(a, False, gap, px, weights, p)
+        s, mids, shift = compare(near, far_profile, px, weights, p)
+        chance += chance_scores(near, far_profile, px, weights, p)
+        scores[c.name] = s
+        links = []
+        for m, k in zip(mids, shift):
+            one, two = src.node(u_edge, v0 + m), far.node(u, v + m + k)
+            if one is not None and two is not None:
+                links.append([one.tolist(), two.tolist()])
+        detail[c.name] = {"score": round(s, 4), "distance_mm": round(d * voxel_mm, 3), "links": links}
+    out = rank(scores, chance, p)
+    out.update(source=source.name, edge=int(edge), centre=int(centre), side=side, gap_mm=gap_mm, skipped=skipped,
+               candidates=[{"name": n, **{k: v for k, v in detail[n].items() if k != "links"}} for n in out["order"]],
+               links=detail[out["order"][0]]["links"] if out["order"] else [])
+    out["chance"] = [round(float(np.mean(chance)), 4), round(float(np.std(chance)), 4)] if chance else None
+    if ct is not None and out["order"]:
+        _weigh(out, detail, scores, chance, source, edge, centre, side, gap_mm, candidates, ct, p)
+    for k in ("strength", "margin"):
+        if out[k] is not None:
+            out[k] = round(out[k], 2)
+    return out
+
+
+def _weigh(out, detail, scores, chance, source, edge, centre, side, gap_mm, candidates, ct, p):
+    """Replace the fibre-only answer in `out` by the one that also follows the scan."""
+    out.update(verdict="unsure", confidence=None, none_of_these=None, same_place=[], extension=None)
+    try:
+        followed, plate = extend(source, edge, centre, side, gap_mm, p.width, ct)
+    except ValueError as e:
+        out["extension"] = str(e)
+        return
+    segs = {c.name: c for c in candidates}
+    names = list(scores)
+    apart = [float(np.median(segs[n].distance(followed))) * source.voxel_um for n in names]
+    strength = (np.array([scores[n] for n in names]) - np.mean(chance)) / (np.std(chance) + 1e-9)
+    prob = combine(strength, apart)
+    best = sorted(range(len(names)), key=lambda k: -prob[k])
+    order = [names[k] for k in best]
+    landing = np.array([two for _, two in detail[order[0]]["links"]])
+    if len(landing):
+        out["same_place"] = [n for n in order[1:] if np.median(segs[n].distance(landing)) * source.voxel_um <= SAME_UM]
+    sure = float(sum(prob[k] for k in best if names[k] in [order[0], *out["same_place"]]))
+    out.update(order=order, confidence=round(sure, 3), none_of_these=round(float(prob[-1]), 3), extension="followed",
+               verdict="match" if sure >= MIN_CONFIDENCE else "unsure", links=detail[order[0]]["links"],
+               candidates=[{"name": names[k], "score": detail[names[k]]["score"], "strength": round(float(strength[k]), 2),
+                            "from_extension_um": round(apart[k], 1), "probability": round(float(prob[k]), 4)} for k in best])
+
+
+def point_collections(results, scale=1.0):
+    """Confident matches as same-winding point pairs, in VC3D's point collection JSON."""
+    now, cols, pid = int(time.time() * 1000), {}, 0
+    for r in results:
+        if r["verdict"] != "match":
+            continue
+        for pair in r["links"]:
+            pts = {}
+            for q in pair:
+                pts[str(pid)] = {"p": [float(x) * scale for x in q], "wind_a": None, "creation_time": now}
+                pid += 1
+            cols[str(len(cols))] = {
+                "name": f"fiberjoin_{r['source']}_{r['order'][0]}_{len(cols)}",
+                "color": [0.2, 0.8, 0.4],
+                "metadata": {"winding_is_absolute": False, "tool": "fiberjoin", "margin": r["margin"]},
+                "points": pts,
+            }
+    return {"vc_pointcollections_json_version": "1", "collections": cols}

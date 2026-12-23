@@ -1,0 +1,109 @@
+# fiberjoin
+
+Finds which traced papyrus patch continues another one across a gap or a tear. It weighs two things: whether the fibres on both sides match, and where the scan leads the sheet inside the gap. CPU only, no training, no model weights.
+
+When a sheet is torn, several nearby wraps are possible continuations. Following the sheet through the scan works while there is papyrus to follow. The fibres on both sides are separate evidence: a group of neighbouring fibres keeps its spacing and strength across a gap.
+
+The part that follows the scan is [Papyrus Profile Transport](https://github.com/r-echeverri/papyrus-profile-transport) (MIT), included here. What this project adds is the fibre match, the rule that combines the two, and an answer of "none of these".
+
+Status: 0.2.0, a research prototype.
+
+## Results
+
+The tool picks one wrap out of about 10. "Follow the scan" is Papyrus Profile Transport alone, choosing the wrap nearest to where it ends.
+
+| test | cases | chance | fibres only | follow the scan | **both** | right when it said "match" |
+|---|---|---|---|---|---|---|
+| hidden gaps, 2 mm | 171 | 11% | 63% | 76% | **82%** | 74 of 75 |
+| hidden gaps, 5 mm | 140 | 12% | 42% | 51% | **59%** | 18 of 18 |
+| real tears, 2-3 mm | 127 | 11% | 31% | 36% | **52%** | 10 of 10 |
+
+Following the scan alone rarely gives grounds for a "match": fitted the same way, distance alone reached the limit in 1 of the 311 hidden gaps, against 93 (92 right) for both together.
+
+With the true wrap taken off the list, it wrongly said "match" in 3 of 311 hidden gaps and in none of the tears.
+
+By scroll, hidden gaps, follow the scan / both:
+
+| scroll | 2 mm | 5 mm |
+|---|---|---|
+| PHerc0139 | 57 / 59 of 64 | 35 / 36 of 48 |
+| PHerc0172 | 44 / 49 of 66 | 22 / 29 of 58 |
+| PHerc1667 | 29 / 33 of 41 | 14 / 17 of 34 |
+
+How this was done:
+
+- The three numbers of the combining rule and the "match" limit were fitted on 204 other hidden gaps in PHerc0139 and PHerc0172, then frozen. PHerc1667 was not used at all before its test, but is scanned and traced differently.
+- Hidden gaps are places in official segments where the tool may not see the mesh beyond the edge. The papyrus is still in the scan there, which helps following it.
+- Real tears are places where at least 40% (PHerc0139) or 60% (PHerc0172) of the lines across the gap, over 12 mm, meet 0.4 mm or more of empty space. All 159 found were tried; 32 had too little surface beside them. 113 of the 127 are in PHerc0172.
+
+### Limits
+
+- The gain over following the scan is clear on real tears (30 cases gained, 10 lost). On hidden gaps it is smaller (53 gained, 31 lost).
+- On real tears it commits in only 8% of the cases. The rest is a ranked guess.
+- "Right" means the same wrap as the official trace, or a trace within 47 um of it. The official trace itself can be wrong at a tear. Neighbouring wraps often share a tear, so the cases are not independent.
+- Papyrus Profile Transport was made for repairing surfaces, not for choosing a wrap. Its `adaptive` mode is used because it did best of its five on the first 132 cases.
+- An earlier test emptied the gap artificially and made the fibres look better than following the scan. Real tears did not confirm that.
+- The links have not been tried in a spiral fit.
+- It needs surface volumes of both patches at the same pixel size.
+
+## Example: a trace that changes sheet
+
+In PHerc0172 the official traces w068 and w069 lie on one sheet over about 5 cm2. ghostkit had already [listed this overlap](https://github.com/EconLearn/ghostkit). Which of the two belongs there?
+
+    fiberjoin match examples/PHerc0172.json --source w068 --side left --edge 6200 --centre 2660 --gap 2 --include-source
+    fiberjoin match examples/PHerc0172.json --source w069 --side left --edge 6700 --centre 3190 --gap 2 --include-source
+
+Coming from w068 the answer is `match`, confidence 0.997 (fibres 6.5 standard deviations above chance). Coming from w069 at the same border it is `unsure`, 0.15, with "none of these" as the likeliest answer. So w069 probably left its own sheet there. The spacing agrees: inside the overlap the next trace, w070, is 217 um away where about 125 um is normal, while w067 keeps its usual distance.
+
+![Cross-section: w069 drops onto w068](docs/w069.png)
+
+This is one case. In another overlap (w066 and w067) the fibres and the spacing pointed to different traces, so do not use it as an automatic judge.
+
+## Install
+
+    pip install ".[compressed]"
+
+## Use
+
+List the segments in a JSON file. Paths can be local, https or `s3://vesuvius-challenge-open-data/...`. `examples/` holds three ready lists.
+
+    {"voxel_um": 9.362, "level": 1, "cache": "~/.cache/fiberjoin",
+     "ct": "path/to/volume.zarr/0", "ct_scale": 1,
+     "segments": [{"name": "w048", "mesh": "path/to/x.tifxyz", "volume": "path/to/surface-volume.zarr"}]}
+
+`voxel_um` is the size at level 0; use the level that gives 16-19 um pixels. `ct` is one level of the scan the meshes were traced on, with voxels of 8-10 um, and `ct_scale` turns mesh coordinates into its voxels (0.25 for level 2). Without `ct` only the fibres are used. `layer_step` averages layers that are thinner than about 9 um (4 for the PHerc1667 list). The cache keeps what it downloads (several GB for a full benchmark).
+
+    fiberjoin match examples/PHerc0139.json --source w048 --side right --edge 2439 --centre 667 --gap 2 \
+        --include-source --points links.json
+
+- `--side`: where the gap lies, seen from the source segment (`below`, `above`, `left`, `right`).
+- `--edge`: the last good row (above/below) or column (left/right), in pixels of the chosen level.
+- `--centre`: the position along that edge. The strip compared is 24 mm wide and 3 mm deep.
+- `--include-source`: lets the segment compete with itself, as in this hidden-gap example. Leave it out for a real gap.
+
+It prints the ranked candidates, `confidence`, `none_of_these` (the chance that the true sheet is not in the list), `same_place` (traces that coincide with the winner there) and a verdict, `match` or `unsure`. `--points` writes confident links as same-winding point pairs in VC3D's point collection JSON. Coordinates are those of the mesh; use `--scale` to change frame.
+
+Reproduce the hidden-gap tables (3 to 10 minutes per line on 4 cores):
+
+    fiberjoin benchmark examples/PHerc0139.json --gap 2 --trials 70 --seed 9000
+    fiberjoin benchmark examples/PHerc1667.json --gap 2 --trials 160 --seed 9000
+
+Use `--gap 5` for the 5 mm rows and PHerc0172 with 70 trials. The `fit_` files in `results/` used `--seed 0 --trials 60`. The raw trials are there too, with the real tears (`real_tears.json`), the first comparison (`comparison/`) and the results of version 0.1.0. Tests: `pip install .[test] && pytest`.
+
+## How it works
+
+1. Average the CT layers of a strip on each side of the gap into four depth bands and keep only fibre-sized detail.
+2. Straighten the fibres locally, so that both strips describe the pattern at the middle of the gap.
+3. Correlate the two profiles in 2.8 mm blocks, allowing a sideways shift that changes slowly along the strip. Express the score against chance scores from the same strips, slid far apart or mirrored.
+4. Extend the source mesh over the gap with Papyrus Profile Transport and measure how far each candidate lies from its end.
+5. Turn both into a probability for each candidate and for "none of these". Say `match` from 0.8.
+
+## Credits
+
+The idea is not new. David and Sean described a "fiber fingerprint" in the Vesuvius Challenge Discord (September and October 2026), and Kendra suggested matching groups of fibres (2 October 2026). Qual and waldkauz worked on matching single fibres. Diego-dcv's vesuvius-topological-grid measured fibre striations inside a closed scroll. Papyrologists have long joined loose fragments this way.
+
+The surface extension is Papyrus Profile Transport by r-echeverri, with a thin-plate fill by nestorvfx (both MIT, licences in `fiberjoin/_ppt/`). ghostkit by EconLearn listed the w068/w069 overlap.
+
+Data: Vesuvius Challenge open data. The code was written with Claude.
+
+MIT licence.
