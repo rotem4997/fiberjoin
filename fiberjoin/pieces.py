@@ -202,7 +202,10 @@ def together(one, two, own="trace"):
     a, b = (np.array([t["candidates"][n] for n in names]) for t in (one, two))
     apart = np.sqrt((a[:, 1] + 37) * (b[:, 1] + 37)) - 37
     p = combine((a[:, 0] + b[:, 0]) / 2, apart)[:-1]
-    same = {own, *one["same_place"], *two["same_place"]}
+    # another wrap counts as the trace only if it lies with the trace on both sides. At a change of sheet, each of the two
+    # wraps does so on one side only.
+    near = [{own, t.get("winner", own), *t["same_place"]} if t["same"] else {own} for t in (one, two)]
+    same = near[0] & near[1]
     return names[int(p.argmax())] in same and float(sum(p[k] for k, n in enumerate(names) if n in same)) >= MIN_CONFIDENCE
 
 

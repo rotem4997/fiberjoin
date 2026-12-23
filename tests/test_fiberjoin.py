@@ -203,6 +203,16 @@ def test_two_sides_together_are_reported_apart():
     assert decide([one("a", verdict="unsure"), one("b", verdict="unsure", strength=-3)]) == "unsure"
 
 
+def test_a_change_of_sheet_is_not_likely():
+    # the trace runs from w1 onto w2, so it lies with w2 seen from one side and with w1 seen from the other
+    a = one("a", verdict="unsure") | dict(winner="trace", same_place=["w2"], candidates=dict(trace=[5.0, 50.0], w1=[5.0, 40.0], w2=[5.0, 50.0]))
+    b = one("b", verdict="unsure") | dict(winner="trace", same_place=["w1"], candidates=dict(trace=[5.0, 50.0], w1=[5.0, 50.0], w2=[5.0, 40.0]))
+    assert decide([a, b]) == "unsure"
+    b = b | dict(same_place=["trace", "w2"], winner="w2", candidates=dict(trace=[4.0, 20.0], w1=[0.0, 150.0], w2=[4.0, 20.0]))
+    a = a | dict(candidates=dict(trace=[4.0, 20.0], w1=[0.0, 150.0], w2=[4.0, 20.0]))
+    assert decide([a, b]) == "likely"  # w2 is the same sheet as the trace all along
+
+
 def test_pieces_join_only_when_both_sides_agree():
     assert decide([one("a"), one("b")]) == "join"
     assert decide([one("a"), one("b", verdict="unsure")]) == "unsure"
@@ -250,3 +260,23 @@ def test_rendered_surface_volume_shows_the_sheet_in_the_middle():
 
     a = Renderer(xyz, 10, Scan(), 1.0).tile(0, 0)
     assert a.shape == (28, 128, 128) and set(a.mean((1, 2)).argsort()[-2:]) == {13, 14}
+
+
+def test_reading_survives_a_short_server_failure(monkeypatch):
+    from fiberjoin import segment
+
+    class Answer:
+        def __init__(self, code):
+            self.status_code, self.content = code, b"ok"
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise segment.requests.HTTPError(str(self.status_code))
+
+    monkeypatch.setattr(segment.time, "sleep", lambda s: None)
+    answers = iter([503, 429, 200])
+    monkeypatch.setattr(segment.requests, "get", lambda *a, **k: Answer(next(answers)))
+    assert segment._read("https://x", "0") == b"ok"
+    monkeypatch.setattr(segment.requests, "get", lambda *a, **k: Answer(503))
+    with pytest.raises(segment.requests.HTTPError):
+        segment._read("https://x", "0")

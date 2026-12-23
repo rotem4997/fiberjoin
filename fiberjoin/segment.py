@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -27,13 +28,17 @@ def _read(base, name, cache=None):
     f = Path(cache) / base.split("://", 1)[1] / name if cache else None
     if f and f.exists():
         return f.read_bytes()
-    for attempt in range(4):
+    for attempt in range(6):  # a long run should outlive a short failure of the server
+        if attempt:
+            time.sleep(2**attempt / 2)
         try:
             r = requests.get(f"{base}/{name}", timeout=40)
-            break
         except requests.RequestException:
-            if attempt == 3:
+            if attempt == 5:
                 raise
+            continue
+        if r.status_code != 429 and r.status_code < 500:
+            break
     if r.status_code in (403, 404):  # an empty chunk, or a missing file
         return None
     r.raise_for_status()
