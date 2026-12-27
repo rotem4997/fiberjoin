@@ -1,0 +1,57 @@
+T 0.6.0 1667 {'right': (6, 24), 'listed': (1, 24), 'hidden': (1, 24), 'closer': (0, 0), 'errors': 0}
+T 0.6.0 0139 {'right': (21, 57), 'listed': (0, 57), 'hidden': (9, 57), 'closer': (0, 0), 'errors': 0}
+T 0.6.0 0009B {'right': (3, 14), 'listed': (0, 14), 'hidden': (3, 14), 'closer': (0, 0), 'errors': 0}
+T 0.6.0 0172 {'right': (20, 44), 'listed': (0, 44), 'hidden': (4, 44), 'closer': (0, 0), 'errors': 0}
+T 0.6.0 all {'right': (50, 139), 'listed': (1, 139), 'hidden': (17, 139), 'closer': (0, 0), 'errors': 0}
+   wrong T 0.6.0 1667 w035-t0-202 listed 223.1 0.19 join None
+   wrong T 0.6.0 1667 w035-t0-202 hidden 223.1 0.19 join None
+   wrong T 0.6.0 0139 w027-t0-202 hidden 48.1 0.37 join None
+   wrong T 0.6.0 0139 w029-t0-202 hidden 58.6 0.19 join None
+   wrong T 0.6.0 0139 w032-t1-202 hidden 81.6 0.19 join None
+   wrong T 0.6.0 0139 w040-t1-202 hidden 133.8 0.19 join None
+   wrong T 0.6.0 0139 w047-t0-202 hidden 151.9 0.19 join None
+   wrong T 0.6.0 0139 w048-t1-202 hidden 97.1 0.19 join None
+   wrong T 0.6.0 0139 w058-t0-202 hidden 92.5 0.37 join None
+   wrong T 0.6.0 0139 w059-t0-202 hidden 97.9 0.19 join None
+   wrong T 0.6.0 0139 w059-t1-202 hidden 50.5 0.58 join None
+   wrong T 0.6.0 0009B 20250919125754-auto_grown_20250919055754487_inp_hr-t0-202 hidden 64.5 0.19 join None
+   wrong T 0.6.0 0009B 20250919135433-auto_grown_20250919065433578_inp_hr-t0-202 hidden 92.3 0.19 join None
+   wrong T 0.6.0 0009B 20250919140325-auto_grown_20250919070325767_inp_hr-t1-202 hidden 222.7 0.17 join None
+   wrong T 0.6.0 0172 w057-t0-202 hidden 76.6 0.19 join None
+   wrong T 0.6.0 0172 w085-t0-202 hidden 50.5 0.19 join None
+   wrong T 0.6.0 0172 w089-t0-202 hidden 71.4 0.19 join None
+   wrong T 0.6.0 0172 w095-t0-202 hidden 77.0 0.19 join None
+T new 1667 {'right': (3, 24), 'listed': (0, 24), 'hidden': (0, 24), 'closer': (0, 0), 'errors': 0}
+T new 0139 {'right': (18, 57), 'listed': (0, 57), 'hidden': (2, 57), 'closer': (0, 0), 'errors': 0}
+T new 0009B {'right': (1, 14), 'listed': (0, 14), 'hidden': (1, 14), 'closer': (0, 0), 'errors': 0}
+T new 0172 {'right': (19, 44), 'listed': (0, 44), 'hidden': (3, 44), 'closer': (0, 0), 'errors': 0}
+T new all {'right': (41, 139), 'listed': (0, 139), 'hidden': (6, 139), 'closer': (0, 0), 'errors': 0}
+   wrong T new 0139 w027-t0-202 hidden 48.1 0.37 join 30.3
+   wrong T new 0139 w032-t1-202 hidden 81.6 0.19 join 36.6
+   wrong T new 0009B 20250919135433-auto_grown_20250919065433578_inp_hr-t0-202 hidden 92.3 0.19 join 25.2
+   wrong T new 0172 w057-t0-202 hidden 76.6 0.19 join 49.9
+   wrong T new 0172 w085-t0-202 hidden 50.5 0.19 join 45.6
+   wrong T new 0172 w095-t0-202 hidden 77.0 0.19 join 38.0
+O 0.6.0 1667 {'right': (5, 23), 'listed': (0, 15), 'hidden': (0, 15), 'closer': (0, 2), 'errors': 0}
+O 0.6.0 0139 {'right': (18, 30), 'listed': (0, 26), 'hidden': (0, 26), 'closer': (2, 8), 'errors': 0}
+O 0.6.0 0009B {'right': (11, 22), 'listed': (0, 21), 'hidden': (0, 21), 'closer': (0, 0), 'errors': 0}
+O 0.6.0 0172 {'right': (19, 44), 'listed': (0, 43), 'hidden': (0, 43), 'closer': (0, 2), 'errors': 0}
+O 0.6.0 all {'right': (53, 119), 'listed': (0, 105), 'hidden': (0, 105), 'closer': (2, 12), 'errors': 0}
+   wrong O 0.6.0 0139 w045-0-104 hidden 0.8 0.19 join None
+   wrong O 0.6.0 0139 w046-0-104 hidden 0.4 2.06 join None
+O new 1667 {'right': (0, 23), 'listed': (0, 15), 'hidden': (0, 15), 'closer': (0, 2), 'errors': 0}
+O new 0139 {'right': (18, 30), 'listed': (0, 26), 'hidden': (0, 26), 'closer': (2, 8), 'errors': 0}
+O new 0009B {'right': (9, 22), 'listed': (0, 21), 'hidden': (0, 21), 'closer': (0, 0), 'errors': 0}
+O new 0172 {'right': (15, 44), 'listed': (0, 43), 'hidden': (0, 43), 'closer': (0, 2), 'errors': 0}
+O new all {'right': (42, 119), 'listed': (0, 105), 'hidden': (0, 105), 'closer': (2, 12), 'errors': 0}
+   wrong O new 0139 w045-0-104 hidden 0.8 0.19 join 18.4
+   wrong O new 0139 w046-0-104 hidden 0.4 2.06 join 19.4
+MET    T1 0.6.0 makes at least 6 wrong links (else the test cannot tell)
+MET    T2 wrong at most a third of 0.6.0
+MET    T3 listed at most 1
+FAILED T4 hidden at most 3%
+MET    O1 listed at most 1 and not more than 0.6.0
+MET    O2 hidden at most 2% and not more than 0.6.0
+MET    S no scroll with more wrong links than 0.6.0
+MET    R at least 60% of the right links of 0.6.0 kept, in T and in O
+RULE NOT MET

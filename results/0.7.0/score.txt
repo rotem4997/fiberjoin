@@ -1,0 +1,56 @@
+T 0.6.0 1667 {'right': (3, 24), 'listed': (0, 24), 'hidden': (0, 24), 'closer': (0, 0), 'errors': 0}
+T 0.6.0 0139 {'right': (33, 57), 'listed': (0, 57), 'hidden': (4, 57), 'closer': (0, 0), 'errors': 0}
+T 0.6.0 0009B {'right': (2, 4), 'listed': (0, 4), 'hidden': (1, 4), 'closer': (0, 0), 'errors': 0}
+T 0.6.0 0172 {'right': (42, 88), 'listed': (0, 88), 'hidden': (8, 88), 'closer': (0, 0), 'errors': 0}
+T 0.6.0 all {'right': (80, 173), 'listed': (0, 173), 'hidden': (13, 173), 'closer': (0, 0), 'errors': 0}
+   wrong T 0.6.0 0139 w043-t1-203 hidden 102.6 0.19 join None
+   wrong T 0.6.0 0139 w047-t1-203 hidden 100.8 0.19 join None
+   wrong T 0.6.0 0139 w049-t0-203 hidden 99.3 0.19 join None
+   wrong T 0.6.0 0139 w056-t0-203 hidden 82.9 0.19 join None
+   wrong T 0.6.0 0009B 20250919132115-auto_grown_20250919062115592_inp_hr-t1-203 hidden 95.5 0.19 join None
+   wrong T 0.6.0 0172 w054-t1-203 hidden 95.0 0.96 likely None
+   wrong T 0.6.0 0172 w056-t1-203 hidden 60.4 0.19 join None
+   wrong T 0.6.0 0172 w066-t0-203 hidden 89.2 0.79 join None
+   wrong T 0.6.0 0172 w066-t1-203 hidden 88.4 0.19 join None
+   wrong T 0.6.0 0172 w078-t1-203 hidden 48.5 0.19 join None
+   wrong T 0.6.0 0172 w085-t1-203 hidden 80.0 0.19 join None
+   wrong T 0.6.0 0172 w087-t0-203 hidden 52.5 0.58 join None
+   wrong T 0.6.0 0172 w093-t1-203 hidden 57.4 0.19 join None
+T new 1667 {'right': (0, 24), 'listed': (0, 24), 'hidden': (0, 24), 'closer': (0, 0), 'errors': 0}
+T new 0139 {'right': (35, 57), 'listed': (0, 57), 'hidden': (2, 57), 'closer': (0, 0), 'errors': 0}
+T new 0009B {'right': (2, 4), 'listed': (0, 4), 'hidden': (0, 4), 'closer': (0, 0), 'errors': 0}
+T new 0172 {'right': (40, 88), 'listed': (0, 88), 'hidden': (0, 88), 'closer': (0, 0), 'errors': 0}
+T new all {'right': (77, 173), 'listed': (0, 173), 'hidden': (2, 173), 'closer': (0, 0), 'errors': 0}
+   wrong T new 0139 w037-t0-203 hidden 102.4 0.75 likely 30.8
+   wrong T new 0139 w057-t0-203 hidden 87.5 0.19 likely 33.8
+O 0.6.0 1667 {'right': (7, 21), 'listed': (0, 17), 'hidden': (1, 17), 'closer': (0, 0), 'errors': 0}
+O 0.6.0 0139 {'right': (34, 60), 'listed': (0, 58), 'hidden': (5, 58), 'closer': (1, 4), 'errors': 0}
+O 0.6.0 0009B {'right': (7, 14), 'listed': (0, 14), 'hidden': (0, 14), 'closer': (0, 0), 'errors': 0}
+O 0.6.0 0172 {'right': (22, 43), 'listed': (0, 39), 'hidden': (1, 39), 'closer': (1, 8), 'errors': 0}
+O 0.6.0 all {'right': (70, 138), 'listed': (0, 128), 'hidden': (7, 128), 'closer': (2, 12), 'errors': 0}
+   wrong O 0.6.0 1667 w035-0-105 hidden 199.2 0.19 join None
+   wrong O 0.6.0 0139 w026-0-105 hidden 146.2 0.19 join None
+   wrong O 0.6.0 0139 w027-0-105 hidden 16.9 0.75 likely None
+   wrong O 0.6.0 0139 w028-1-105 hidden 107.9 0.19 join None
+   wrong O 0.6.0 0139 w031-0-105 hidden 126.1 0.19 join None
+   wrong O 0.6.0 0139 w046-1-105 hidden 115.0 0.19 join None
+   wrong O 0.6.0 0139 w058-1-105 hidden 91.5 0.19 join None
+   wrong O 0.6.0 0172 w057-0-105 hidden 114.1 0.32 join None
+   wrong O 0.6.0 0172 w083-0-105 hidden 7.2 0.19 join None
+O new 1667 {'right': (4, 21), 'listed': (0, 17), 'hidden': (0, 17), 'closer': (0, 0), 'errors': 0}
+O new 0139 {'right': (47, 60), 'listed': (0, 58), 'hidden': (0, 58), 'closer': (1, 4), 'errors': 0}
+O new 0009B {'right': (3, 14), 'listed': (0, 14), 'hidden': (0, 14), 'closer': (0, 0), 'errors': 0}
+O new 0172 {'right': (20, 43), 'listed': (0, 39), 'hidden': (0, 39), 'closer': (1, 8), 'errors': 0}
+O new all {'right': (74, 138), 'listed': (0, 128), 'hidden': (0, 128), 'closer': (2, 12), 'errors': 0}
+   wrong O new 0139 w045-0-105 hidden 0.4 0.19 likely 31.5
+   wrong O new 0172 w083-0-105 hidden 7.2 0.19 join 39.8
+the stricter line of the test before, hidden at most 3% in T: True
+MET    T1 0.6.0 makes at least 6 wrong links (else the test cannot tell)
+MET    T2 wrong at most half of 0.6.0
+MET    T3 listed at most 1
+MET    T4 hidden at most 5%
+MET    O1 wrong links, listed and hidden together, at most 1 or at most those of 0.6.0
+MET    S in no scroll more than one wrong link above 0.6.0 (T and O together)
+MET    R1 right links in T and O together at least 90% of 0.6.0
+MET    R2 and at least 80% in each
+RULE MET

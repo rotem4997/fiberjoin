@@ -1,6 +1,7 @@
 """Read a traced surface (tifxyz) and its surface volume (zarr v2), from disk or over https."""
 from __future__ import annotations
 
+import copy
 import io
 import json
 import os
@@ -12,9 +13,12 @@ from pathlib import Path
 import numpy as np
 import requests
 import tifffile
+from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 
 BUCKET = "https://vesuvius-challenge-open-data.s3.amazonaws.com/"
+ONE_WRAP = 1.2  # a mesh that goes round further than this is taken apart into turns
+NEAREST_TURNS = 10
 SIDES = ("below", "above", "right", "left")
 
 
@@ -98,6 +102,54 @@ class Segment:
         self._nodes = np.argwhere(self.valid[:: self._thin, :: self._thin]) * self._thin
         self._tree = cKDTree(self.xyz[tuple(self._nodes.T)])
         self._chunks = OrderedDict()
+        self._wind = self._winding()  # turns around the scroll at each search node, or None for a single wrap
+
+    def _winding(self):
+        """How many turns each search node lies from the mesh's first column. None if the mesh is a single wrap."""
+        xyz, ok = self.xyz[:: self._thin, :: self._thin].astype(float), self.valid[:: self._thin, :: self._thin]
+        full = np.flatnonzero(ok.sum(1) >= max(0.6 * ok.sum(1).max(), 3))
+        if len(full) < 4:
+            return None
+        # the middle of the scroll, from the rows that go round it, as a smooth curve along the scroll
+        middle = np.array([xyz[r][ok[r]].mean(0) for r in full])
+        z0, dz = middle[:, 2].mean(), np.ptp(middle[:, 2]) + 1
+        curve = np.polyfit((middle[:, 2] - z0) / dz, middle[:, :2], min(3, len(full) // 8) if dz > 2 else 0)
+        self._middle = lambda z: np.stack([np.polyval(c, (z - z0) / dz) for c in curve.T], -1)
+        rel = xyz[..., :2] - self._middle(xyz[..., 2])
+        wind, last = np.full(ok.shape, np.nan), None
+        for r in np.flatnonzero(ok.sum(1) >= 2):
+            c = np.flatnonzero(ok[r])
+            row = np.interp(np.arange(ok.shape[1]), c, np.unwrap(np.arctan2(rel[r, c, 1], rel[r, c, 0])) / (2 * np.pi))
+            if last is not None:
+                row -= round(float(np.median(row - last)))
+            wind[r] = last = row
+        ends = [np.ptp(wind[r][ok[r]]) for r in full]
+        wind = wind[distance_transform_edt(np.isnan(wind[:, 0]), return_distances=False, return_indices=True)[0]]
+        return wind[ok] if np.median(ends) > ONE_WRAP else None
+
+    def turns(self, point, ref, max_dist, own=None, most=NEAREST_TURNS):
+        """The turns of a mesh that goes round the scroll more than once, as separate candidates near a point.
+
+        ref: a point near the gap that fixes where one turn ends and the next begins, half a turn away from it.
+        own: a node of this mesh. Its turn keeps the plain name; the others are named by their place in the mesh.
+        """
+        if self._wind is None:
+            return [self]
+        dx, dy = np.asarray(ref)[:2] - self._middle(ref[2])
+        turn = np.floor(self._wind - np.arctan2(dy, dx) / (2 * np.pi) + 0.5).astype(int)
+        mine = None
+        if own is not None:
+            mine = turn[np.abs(self._nodes - np.asarray(own)).sum(1).argmin()]
+        near = np.abs(self.xyz[tuple(self._nodes.T)][:, 2] - point[2]) < 40000 / self.voxel_um
+        out = []
+        for k in np.unique(turn[self._tree.query_ball_point(point, max_dist)]):
+            t = copy.copy(self)
+            keep = near & (turn == k)
+            t._nodes, t._wind = self._nodes[keep], None
+            t._tree = cKDTree(self.xyz[tuple(t._nodes.T)])
+            t.name = self.name if k == mine else f"{self.name}@{k}"
+            out.append((t._tree.query(point)[0], t))
+        return [t for _, t in sorted(out, key=lambda q: q[0])[:most]]
 
     def nearest(self, point):
         """Closest node to a 3D point: distance in voxels, (row, col) in pixels."""

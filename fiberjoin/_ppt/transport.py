@@ -2,8 +2,8 @@
 
 import numpy as np
 from scipy import ndimage as ndi, sparse
-from scipy.sparse.linalg import spsolve
-from .upstream_plate import thin_plate_fill
+from .solve import solve as spsolve
+from .plate import thin_plate_fill
 
 
 def normals(p, v):
@@ -117,7 +117,7 @@ def integrate(profiles, region, solve, robust=True, variant=None):
     return d
 
 
-def reconstruct(p, known, solve, vol=None, method="smooth"):
+def reconstruct(p, known, solve, vol=None, method="smooth", plate=None):
     if (known & solve).any() or not solve.any() or not known.any():
         raise ValueError("need nonempty disjoint masks")
     if not np.isfinite(p[known]).all() or (p[known] < 0).any():
@@ -126,7 +126,7 @@ def reconstruct(p, known, solve, vol=None, method="smooth"):
     ring = ndi.binary_dilation(known) & solve
     if len(np.unique(labels[ring])) != n:
         raise ValueError("unanchored component")
-    q = thin_plate_fill(np.where(known[..., None], p, 0.0), known, solve)
+    q = thin_plate_fill(np.where(known[..., None], p, 0.0), known, solve) if plate is None else plate.copy()
     if method == "plate":
         return q
     v = known | solve

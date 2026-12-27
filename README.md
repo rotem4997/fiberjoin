@@ -11,7 +11,20 @@ Two commands:
 - `fiberjoin match`: which wrap continues this one across a gap or a tear?
 - `fiberjoin pieces`: a sheet-switch checker such as [OneSheet](https://github.com/praysimanjuntak/onesheet) cut this trace; which pieces still belong together?
 
-Status: 0.6.0, a research prototype. If you joined pieces with 0.5.0 or earlier, run them again: see [below](#wrong-joins-in-050-and-the-guards-of-060). `pieces` has a [known weakness](#known-weakness-of-pieces-gaps-between-the-pieces) where there is a gap between two pieces, not fixed yet.
+Status: 0.7.0, a research prototype. If you joined pieces with 0.6.0 or earlier, run them again: `pieces` now makes [fewer wrong joins where two sheets touch](#070-where-two-sheets-touch). It still makes some, there and [at gaps](#known-weakness-of-pieces-gaps-between-the-pieces).
+
+## Try it on a real tear
+
+    git clone https://github.com/rotem4997/fiberjoin
+    cd fiberjoin
+    pip install ".[compressed]"
+    fiberjoin match examples/tears/PHerc0139.json --source w030 --side below --edge 2695 --centre 1368 --gap 3 --include-source
+
+This took about a minute in all on a 4-core Linux machine, and downloads about 250 MB of open data. The answer is `match`, w030, confidence 0.995.
+
+![One strip above a tear, with three possible continuations below it](docs/which-wrap.png)
+
+The strip above the tear is the same three times; below it are three of the seven wraps that were compared. The white line of mineral grains goes on in w030 only. This is one of the 17 held-out tears where the answer was `match`, picked because it is easy to see. The contrast of each strip is stretched separately. Scan data: Vesuvius Challenge, CC BY-NC 4.0.
 
 ## Results
 
@@ -32,9 +45,36 @@ Status: 0.6.0, a research prototype. If you joined pieces with 0.5.0 or earlier,
 - New in 0.3.0: the largest strip that can be measured is used, up to 48 x 5 mm. The weights and the limit for "match" are those of 0.2.0.
 - A fourth scroll, PHerc0009B, was tried after that with nothing changed: 45 tears, 21 measured. Both together were right in 17, following the scan alone in 18, and fibres alone in only 6. "match" was right 3 of 3 times. So the fibres did not help there.
 
+### 0.7.0: where two sheets touch
+
+Most wrong joins of 0.6.0 that we found are of one kind: the next sheet touches the traced one at the cut. The cut is often only 0.2 mm wide, so whichever sheet the scan is followed along, it arrives on the trace. `pieces` now follows the scan once more, from 0.3, 0.5 and 0.8 mm before the cut to as far beyond it, where the sheets have parted again, with the widest strips that fit.
+
+- A `join` or `likely` that ends up 45 um or more from the trace becomes `unsure`.
+- A pair that the other tests left open becomes `likely` if it stays within 35 um, unless the listed wraps contradict each other there.
+
+The test used new places in four scrolls (PHerc0009B, PHerc0139, PHerc0172, PHerc1667), and its rule was written before the places were made. The scrolls and most wraps are those of development. `join` and `likely` together:
+
+| | tested | 0.6.0 | **0.7.0** |
+|---|---|---|---|
+| the next sheet touches at the cut (30 um or less): right cuts | 173 | 80 | **77** |
+| the same, wrong cuts, all wraps in the list | 173 | 0 | **0** |
+| the same, wrong cuts, the true wraps missing | 173 | 13 | **2** |
+| ordinary cuts: right cuts | 138 | 70 | **74** |
+| the same, wrong cuts, all wraps in the list | 128 | 0 | **0** |
+| the same, wrong cuts, the true wraps missing | 128 | 7 | **0** |
+
+- **It still makes wrong joins where sheets touch and the true wrap is not in your list:** 2 of 173 here. An earlier test of the same check, with a limit of 50 um, had 6 of 139, so the true rate may well be higher than here. List every wrap you have, and look in the scan at any join there.
+- `join` by itself, counted afterwards: 118 right and 0 wrong, against 147 right and 19 wrong in 0.6.0. The other 33 right links and both wrong ones are `likely`, which is written only with `--likely`. So without that option you get fewer joins than before.
+- The gain in right links is in PHerc0139 only (82 against 67). The others lost some: PHerc0172 60 against 64, PHerc0009B 5 against 9, PHerc1667 4 against 10.
+- Two earlier attempts failed rules written before their tests. The second was the check alone, without the added links: it allowed at most 3% wrong where sheets touch and the true wraps are missing, and got 4.3%. The rule for this version allowed 5%.
+- Wrong cuts are counted where the wraps are at least 47 um apart. "Right" is the official trace, which can itself change sheet. The wrong cuts were built, not found.
+- The counts in the other `pieces` sections are those of the version named there. The trace in 54 pieces was not run again with 0.7.0, so its joins may differ now.
+
+[Rule, places, scripts and all answers](results/0.7.0/).
+
 ### Known weakness of `pieces`: gaps between the pieces
 
-Found after the release of 0.6.0, and **not fixed yet**. It limits what every `pieces` result on this page shows. The `match` results, on real tears and hidden gaps, are not affected.
+Found after the release of 0.6.0. The counts here are those of 0.6.0; the new check also crosses the gap, but this was not tested by itself. It limits what every `pieces` result on this page shows. The `match` results, on real tears and hidden gaps, are not affected.
 
 To compare two pieces, `pieces` lays a strip on each side of the cut. Only 70% of a strip has to lie on its own piece, so the strip can reach into the gap. If the trace changes sheet in that part of the gap, the test does not cross the change and can miss it. On real OneSheet cuts of six PHerc0139 wraps, at least one strip had most of its inner edge off its piece in about 70% of the tests.
 
@@ -49,6 +89,35 @@ The tests of wrong cuts further down could not show this, because they put the c
 - So the zeros in the `pieces` sections below hold for simpler cuts, not for every gap, and the joins on real traces were not checked across the whole gap.
 - Look at a join in the scan before you rely on it, and list every wrap you have.
 - The wrong cuts counted here have wraps at least 47 um apart. At 25 more places the wraps were closer: no wrong link with all wraps listed, 5 with the true ones missing.
+
+### Where the next sheet touches at the cut
+
+In our tests with built cuts, most wrong joins of 0.6.0 are of one kind: the neighbouring sheet touches the traced one right at the cut, and the true wrap is missing from the list. The cut is often only 0.2 mm wide, so whichever sheet the scan is followed along, it arrives on the trace. 0.6.0 on 258 new places in four scrolls, `join` and `likely` together:
+
+| | right cuts joined | wrong cuts joined, all wraps in the list | wrong cuts joined, the true wraps missing |
+|---|---|---|---|
+| a neighbouring sheet touches at the cut (30 um or less) | 50 of 139 | 1 of 139 | **17 of 139** |
+| ordinary cuts | 53 of 119 | 0 of 105 | 0 of 105 |
+
+- So list every wrap you have, and look in the scan at any join where the sheets touch.
+- Wrong cuts were built, and are counted where the wraps are at least 47 um apart. "Right" is the official trace.
+- Two attempts at a fix failed rules written before their tests. The second also follows the scan from up to 0.8 mm before the cut: 6 wrong joins instead of 18, 41 right ones instead of 50, but its limit was 3% wrong with the true wraps missing, and it came to 4.3%. So neither is released.
+
+### At natural changes of sheet it joins too often
+
+The wrong cuts in the tests on this page were built. We also tried `pieces` on 36 official PHerc0139 wraps, at places where the winding numbers of [sheetwalk](https://github.com/musicowololo-source/sheetwalk) change along one wrap, and judged the answers by version 1.0 of AndreasHad04's unrolling:
+
+| pairs of neighbouring parts of one wrap | tested | 0.6.0 `join` | 0.7.0 `join` + `likely` |
+|---|---|---|---|
+| on one sheet | 46 | 12 | 3 + 3 |
+| on different sheets: the official trace itself changes sheet | 218 | **34** | **15 + 1** |
+
+- 0.7.0 joins half as many here, but by this version the right ones fell by half too, so it does not tell the two kinds apart any better at these places. 0.6.0 gave no `likely` here.
+
+- So it did not correct sheetwalk's numbers, and a `join` where a trace may change sheet needs a look in the scan.
+- The parts touch each other here, while OneSheet leaves out the doubtful zone, so these are not error rates for normal use.
+- Version 1.1 of that unrolling (25 December 2026) gives new numbers. By it only 16 of these places lie on one sheet and 255 on different ones: 0.6.0 joined 5 and 40, 0.7.0 3 + 2 and 15 + 3. So by 1.1 the wrong joins fell and the right ones did not, but 16 places are few, and most joins here are still wrong by either version.
+- One scroll. The official traces and both unrollings can be wrong, and most of the 34 were not settled by eye in the scan.
 
 ### Cut traces
 
@@ -76,7 +145,7 @@ fiberjoin joined 67 of 339 gaps across the scroll's height, windcon 1. Along the
 
 ### Checked against a separate unrolling
 
-AndreasHad04 published [all 108 turns of PHerc0139](https://github.com/AndreasHad04/pherc139-unrolled), made from the scan without any published trace or hand-set point. It was not used to build or tune this tool. If both sides of a cut lie on one sheet of that unrolling, a join is supported; if they lie on different sheets, a join would be wrong.
+AndreasHad04 published [all turns of PHerc0139](https://github.com/AndreasHad04/pherc139-unrolled), made from the scan without any published trace or hand-set point. The counts on this page are by its version 1.0, with 108 turns; version 1.1 has 118 and other numbers. It was not used to build or tune this tool. If both sides of a cut lie on one sheet of that unrolling, a join is supported; if they lie on different sheets, a join would be wrong.
 
 | | sides on the same sheet | joined | sides on different sheets | joined |
 |---|---|---|---|---|
@@ -189,6 +258,30 @@ New in 0.5.0. A join that depends on one pixel should not be trusted, so `pieces
 
 [All places and the fixed rule](results/weak-fibres/).
 
+### PHercParis4
+
+Weights and limits unchanged; this scroll was never used to choose them.
+
+| test | tests | follow the scan | fibres only | both | right when it said "match" |
+|---|---|---|---|---|---|
+| hidden gaps, 2 mm, official wraps | 70 | 54 | 42 | 55 | 35 of 36 |
+| hidden gaps, 5 mm, official wraps | 49 | 12 | 20 | 22 | 6 of 6 |
+| cuts of 0.4 mm in verified patches | 915 | 909 | 577 | 902 | 591 of 592 |
+| cuts of 1.5 mm in verified patches | 849 | 746 | 324 | 754 | 217 of 217 |
+
+The last two rows are 90 cuts in 30 patches of the spiral dataset, each tested from both sides at up to six strip sizes, so the tests are not independent. By the first rule of `pieces`, without its repeats, 66 of 85 testable cuts were joined at 0.4 mm and 24 of 88 at 1.5 mm, none to another sheet. With the true sheet hidden, 3 of 1733 tests named another sheet, never from both sides of a cut. Where the scan can be followed, as here, the fibres do not improve the ranking. The official wraps do not always lie on the papyrus in this scroll. [Raw results](results/PHercParis4).
+
+After that the scan was followed on a grid of 48 um instead of 192 um (`"follow_um": 48` in the list), because on this scroll the coarse grid often lost the sheet. The grid was chosen on patches used before, then frozen together with the rule for patch lists and tried once on 45 new patches from other parts of the scroll. A cut counts as joined only if the join holds in all six moves:
+
+| cuts | 0.5.0 | finer grid, `"patches": true` |
+|---|---|---|
+| right, 0.4 mm | 29 of 44 | 34 of 44 |
+| right, 1.5 mm | 6 of 43 | 21 of 43 |
+| wrong, true sheet listed | 0 of 64 | 0 of 64 |
+| wrong, true sheet hidden | 0 of 64 | 0 of 64 |
+
+The wrong cuts were made by running the trace on along another verified patch, 81 to 344 um away. None of 64 still allows an error rate of up to about 5%. Six more wrong cuts could not be tested. [Rule, places and all tests](results/PHercParis4).
+
 ### Version 0.2.0: hidden gaps and the first tears
 
 These numbers are for the 24 x 3 mm strip (`--small`). The larger strips were not measured on hidden gaps.
@@ -226,7 +319,7 @@ How this was done:
 - "Right" means the same wrap as the official trace, or a trace within 47 um of it. The official trace itself can be wrong at a tear. Neighbouring wraps often share a tear, so the cases are not independent.
 - Papyrus Profile Transport was made for repairing surfaces, not for choosing a wrap. Its `adaptive` mode is used because it did best of its five on the first 132 cases.
 - An earlier test emptied the gap artificially and made the fibres look better than following the scan. Real tears did not confirm that.
-- The joins load into the spiral fitter, but have not been shown to improve a fit. Two short fits on a CPU were too short to settle and had no sheet directions from the scan, so they say nothing either way. A better test is running.
+- The joins load into the spiral fitter, but have not been shown to improve a fit. In short CPU fits of three small areas of PHerc0139, the share of the surface with the right sheet and the right spacing hardly changed: 13%, 34% and 26% without joins, 12%, 37% and 26% with the 102 joins of 0.5.0.
 - It needs surface volumes of both patches at the same pixel size.
 
 ## Example: a trace that changes sheet
@@ -243,6 +336,8 @@ Coming from w068 the answer is `match`, confidence 0.997 (fibres 6.5 standard de
 This is one case. In another overlap (w066 and w067) the fibres and the spacing pointed to different traces, so do not use it as an automatic judge.
 
 ## Install
+
+From a clone of this repository:
 
     pip install ".[compressed]"
 
@@ -266,14 +361,20 @@ List the segments in a JSON file. Paths can be local, https or `s3://vesuvius-ch
 
 It prints the ranked candidates, `confidence`, `none_of_these` (the chance that the true sheet is not in the list), `same_place` (traces that coincide with the winner there) and a verdict, `match` or `unsure`. `--points` writes confident links as same-winding point pairs in VC3D's point collection JSON. Coordinates are those of the mesh; use `--scale` to change frame.
 
+### Long meshes, and segments without a surface volume
+
+A mesh that goes round the scroll more than once, as in PHercParis4, competes turn by turn: `w038-045@2` is one turn of it, and the turn the source lies on keeps the plain name. A segment listed without `volume` gets its strips from the scan (`ct`) when they are needed; they are kept in the folder `surfaces` names.
+
+`"follow_um"` sets the grid on which the sheet is followed through the scan. The default is 20 voxels; 48 was tested only on PHercParis4 and is slower. `"patches": true` is for a list of patches that may overlap, instead of one trace per wrap: many patches on one sheet are then normal, and a join is refused only if a patch lies on the trace on one side of the cut and near it, but off it, on the other.
+
 ### Pieces of a cut trace
 
     fiberjoin pieces segments.json --trace trace.tifxyz --pieces folder-of-pieces --points joins.json --report tests.json
 
 `segments.json` lists the neighbouring wraps and the scan, as above, with the scan at level 0. The trace must be the mesh before it was cut. If it has no surface volume, one is built from the scan in `--work` and kept for the next run. Each pair of pieces gets one answer:
 
-- `join`: both sides agree at one width and no confident test disagrees, or the scan leads straight from each piece to the other with no other wrap near. Never where the listed wraps lie on each other or the scan leads 50 um or more from the trace. Only these go into `--points`, if they also hold in the repeats.
-- `likely`: not so, but the evidence of two opposite tests, averaged, points to the trace itself. Less certain; written only if you ask, to its own file, with `--likely likely.json`.
+- `join`: both sides agree at one width and no confident test disagrees, or the scan leads straight from each piece to the other with no other wrap near. Never where the listed wraps lie on each other or the scan leads 50 um or more from the trace, or 45 um when it is followed from further back. Only these go into `--points`, if they also hold in the repeats.
+- `likely`: not so, but the evidence of two opposite tests, averaged, points to the trace itself. Or the other tests left the pair open, but the scan stays on the trace from well before the cut to well beyond it. Less certain; written only if you ask, to its own file, with `--likely likely.json`.
 - `unstable`: a `join` or `likely` that did not hold when the strips were moved by a pixel or two. Written nowhere but in the report, with what each repeat said.
 - `unsure`, `other sheet` (a confident test led to another wrap) or `conflict` (both).
 - `not testable`: too little surface.

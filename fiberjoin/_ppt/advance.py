@@ -2,7 +2,7 @@
 
 import numpy as np
 from scipy import ndimage as ndi, sparse as sp
-from scipy.sparse.linalg import spsolve
+from .solve import factorized, solve as spsolve
 from .transport import normals, integrate, reconstruct
 
 
@@ -38,7 +38,7 @@ def fair(p, valid, free, confidence, lam=6.0):
     weight = confidence[free]
     A = lam * (D.T @ D) + sp.diags(weight + 1e-10)
     rhs = weight[:, None] * p[free] - lam * (D.T @ (H[:, ~a] @ p[valid & ~free]))
-    q[free] = spsolve(A.tocsc(), rhs)
+    q[free] = spsolve(A, rhs)
     return q
 
 
@@ -121,7 +121,7 @@ def metric_project(p, k, s, loops=3, weight=0.05):
     F = D[:, s[v]]
     anchors = D[:, k[v]] @ p[k]
     system = (F.T @ F + weight * sp.eye(s.sum())).tocsc()
-    solve = sp.linalg.factorized(system)
+    solve = factorized(system)
     q = p.copy()
     for _ in range(loops):
         pts = q[v]
@@ -142,8 +142,8 @@ def metric_project(p, k, s, loops=3, weight=0.05):
     return q
 
 
-def adaptive(p, k, s, vol, passes=4, weight=0.05):
-    q = reconstruct(p, k, s, vol)
+def adaptive(p, k, s, vol, passes=4, weight=0.05, plate=None):
+    q = reconstruct(p, k, s, vol, plate=plate)
     for _ in range(passes):
         q = fair(align(q, k, s, vol, 0.8, 1.8), k | s, s, s.astype(float), 1.0)
         q = metric_project(q, k, s, weight=weight)

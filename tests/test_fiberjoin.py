@@ -8,9 +8,10 @@ from scipy.ndimage import gaussian_filter1d
 from fiberjoin.cli import main
 from fiberjoin.core import (WEAK_FIBRES, Params, above_chance, chance_scales, combine, compare_scales, describe_scales, fit_weights, rank,
                              self_strength)
-from fiberjoin.extend import CT, extend
+from fiberjoin.extend import CT, _nodes_at, extend
 from fiberjoin.match import match, match_largest, point_collections
-from fiberjoin.pieces import Renderer, decide, facing, find_pieces, groups, holds, join_points, label_nodes, point_file
+from fiberjoin.pieces import (ALONE_UM, RenderedSegment, Renderer, after_following, decide, facing, find_pieces, groups, holds, join_points,
+                              label_nodes, node_spacing, point_file, off_from_before, read_mesh, STAYS_UM, together, widest)
 from fiberjoin.segment import SIDES, Segment
 
 H, W, NODE = 900, 1600, 10
@@ -336,3 +337,104 @@ def test_no_join_where_the_scan_leads_off_the_trace():
     assert decide([one("a", own=49.0), one("b", own=49.0)]) == "join"
     assert decide([one("a", own=88.0, strength=3.5), one("b", own=20.0)]) == "unsure"
     assert decide([one("a", own=88.0, strength=3.5), one("a", own=20.0, size="2x1"), one("a", own=21.0, size="4x1.5"), one("b")]) == "join"  # one odd width
+
+
+def spiral(folder, turns, rows=60, step=20.0):
+    """A sheet wound round a scroll that leans, as tifxyz."""
+    a = np.arange(0, turns * 2 * np.pi, step / 400)
+    r = 400 + 30 * a / (2 * np.pi)
+    z = np.arange(rows)[:, None] * step + 200
+    planes = dict(x=1000 + r * np.cos(a) + z / 10, y=1000 + r * np.sin(a) - z / 20, z=np.broadcast_to(z, (rows, len(a))))
+    folder.mkdir()
+    for n, p in planes.items():
+        tifffile.imwrite(folder / f"{n}.tif", p.astype(np.float32))
+    return folder
+
+
+def empty_scan(root):
+    for level in "01":
+        (root / level).mkdir(parents=True)
+        (root / level / ".zarray").write_text(json.dumps(dict(zarr_format=2, shape=[256] * 3, chunks=[128] * 3, dtype="|u1",
+            compressor=None, fill_value=7, order="C", filters=None, dimension_separator=".")))
+    return str(root / "0")
+
+
+def test_a_long_mesh_competes_turn_by_turn(tmp_path):
+    ct = empty_scan(tmp_path / "scan.zarr")
+    s = RenderedSegment("long", str(spiral(tmp_path / "long", 3.4)), 9.6, 1, ct, 1.0, None, tmp_path / "surf")
+    col = int(1.5 * 2 * np.pi * 400 / 20)
+    here = s.xyz[30, col].astype(float)
+    turns = s.turns(here, here, 80, own=(30, col))
+    assert len(turns) == 3 and turns[0].name == "long"
+    assert [round(float(t.nearest(here)[0]) / 30) for t in turns] == [0, 1, 1]
+    assert len({t.name for t in turns}) == 3
+    # the two sides of a gap give the turns the same names
+    other = s.xyz[30, col + 5].astype(float)
+    assert {t.name for t in s.turns(other, here, 80, own=(30, col + 5))} == {t.name for t in turns}
+
+
+def test_a_single_wrap_is_left_whole(tmp_path):
+    ct = empty_scan(tmp_path / "scan.zarr")
+    s = RenderedSegment("one", str(spiral(tmp_path / "one", 1.05)), 9.6, 1, ct, 1.0, None, tmp_path / "surf")
+    assert s.turns(np.array([1400.0, 1000, 500]), np.array([1400.0, 1000, 500]), 80) == [s]
+
+
+def test_segment_without_surface_volume_is_built_when_needed(tmp_path):
+    ct = empty_scan(tmp_path / "scan.zarr")
+    s = RenderedSegment("one", str(spiral(tmp_path / "one", 1.05)), 9.6, 1, ct, 1.0, None, tmp_path / "surf")
+    assert not list((tmp_path / "surf/one/1").glob("0.*"))
+    assert (s.window(200, 200, 20, 30) == 7).all()
+    assert len(list((tmp_path / "surf/one/1").glob("0.*"))) == 1
+
+
+def test_node_spacing_trusts_the_mesh_over_a_wrong_scale(tmp_path):
+    d = spiral(tmp_path / "one", 1.05)
+    (d / "meta.json").write_text(json.dumps(dict(scale=[0.1, 0.1])))
+    assert 19 < node_spacing(read_mesh(d), d) < 23
+    (d / "meta.json").write_text(json.dumps(dict(scale=[0.05, 0.05])))
+    assert node_spacing(read_mesh(d), d) == 20
+
+
+def test_overlapping_patches_do_not_stop_a_join_but_a_parting_one_does():
+    a, b = one("a") | dict(touches=["p1", "p2"]), one("b") | dict(touches=["p2"])
+    assert decide([a, b]) == "unsure" and decide([a, b], patches=True) == "join"
+    a["from_trace_um"], b["from_trace_um"] = dict(trace=0.0, p1=5.0, p2=9.0), dict(trace=0.0, p1=900.0, p2=12.0)
+    assert decide([a, b], patches=True) == "join"  # p1 simply ends
+    b["from_trace_um"]["p1"] = 110.0
+    assert decide([a, b], patches=True) == "unsure"  # p1 goes on, one sheet away
+
+
+def test_a_fine_grid_reads_the_mesh_between_its_nodes():
+    r, c = np.mgrid[0:6, 0:7].astype(float)
+    xyz, valid = np.stack([c * 10, r * 10, r + c], -1), np.ones((6, 7), bool)
+    valid[4, 4] = False
+    p, ok = _nodes_at(xyz, valid, np.array([1.0, 2.5, 4.0]), np.array([0.5, 3.0, 3.5]))
+    assert np.allclose(p[1, 0], [5, 25, 3]) and np.allclose(p[2, 1], [30, 40, 7])
+    assert ok.tolist() == [[True] * 3, [True] * 3, [True, True, False]]
+
+
+def test_a_link_needs_the_scan_to_stay_on_the_trace_from_both_pieces():
+    def off(a, b):
+        return off_from_before([("a", k, um) for k, um in zip((0.3, 0.5, 0.8), a)] + [("b", k, um) for k, um in zip((0.3, 0.5, 0.8), b)])
+
+    assert abs(off((20, 20, 20), (30, 30, 30)) - 30) < 1e-6
+    assert off((20, 20, 20), (30, 30, 90)) < STAYS_UM  # one bad start does not decide alone
+    assert off((20, 20, 20), (95, 95, 95)) > STAYS_UM  # nor does one good piece
+    assert off((20, 20, 20), (None, None, None)) > STAYS_UM  # not followed: do not join
+    assert off_from_before([("a", 0.3, 10.0)]) > STAYS_UM and off_from_before([]) > STAYS_UM
+
+
+def test_the_widest_strips_that_ran_from_both_pieces_are_used():
+    ran = [dict(source="a", size="6x2", verdict="match"), dict(source="b", size="6x2"),
+           *(dict(source=p, size=size, verdict="unsure") for p in "ab" for size in ("2x1", "3x1"))]
+    assert widest(ran) == "3x1" and widest(ran[:2]) is None
+
+
+def test_following_from_before_the_cut_takes_links_away_and_adds_likely_ones():
+    assert after_following("join", STAYS_UM - 1, True) == "join" and after_following("likely", STAYS_UM + 1, True) == "unsure"
+    for left_open in ("unsure", "unstable"):
+        assert after_following(left_open, ALONE_UM - 1, True) == "likely"
+        assert after_following(left_open, ALONE_UM + 1, True) == left_open
+        assert after_following(left_open, ALONE_UM - 1, False) == left_open  # the listed wraps contradict each other
+    for refused in ("other sheet", "conflict", "not testable"):
+        assert after_following(refused, 1.0, True) == refused

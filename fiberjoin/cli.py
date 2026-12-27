@@ -12,23 +12,35 @@ import numpy as np
 from .core import MIN_CONFIDENCE, SAME_UM, WEIGHTS, WEIGHTS_TWO, Params, combine
 from .extend import CT
 from .match import match, match_largest, point_collections
-from .pieces import point_file, rejoin
+from .pieces import RenderedSegment, point_file, rejoin
 from .segment import SIDES, Segment, View
 
 
 def load_ct(path):
     cfg = json.loads(Path(path).read_text())
-    return CT(cfg["ct"], cfg.get("ct_scale", 1.0)) if cfg.get("ct") else None
+    if not cfg.get("ct"):
+        return None
+    ct = CT(cfg["ct"], cfg.get("ct_scale", 1.0))
+    if cfg.get("follow_um"):
+        ct.node_voxels = cfg["follow_um"] * ct.scale / cfg["voxel_um"]
+    return ct
 
 
 def load_segments(path, only=None):
     cfg = json.loads(Path(path).read_text())
     cache = cfg.get("cache") and os.path.expanduser(cfg["cache"])
-    return {
-        s["name"]: Segment(s["name"], s["mesh"], s["volume"], cfg["voxel_um"], cfg.get("level", 1), cache, cfg.get("layer_step", 1))
-        for s in cfg["segments"]
-        if only is None or s["name"] in only
-    }
+    level, folder = cfg.get("level", 1), os.path.expanduser(cfg.get("surfaces", "surfaces"))
+    out = {}
+    for s in cfg["segments"]:
+        if only is not None and s["name"] not in only:
+            continue
+        if "volume" in s:
+            out[s["name"]] = Segment(s["name"], s["mesh"], s["volume"], cfg["voxel_um"], level, cache, cfg.get("layer_step", 1))
+        elif cfg.get("ct"):
+            out[s["name"]] = RenderedSegment(s["name"], s["mesh"], cfg["voxel_um"], level, cfg["ct"], cfg.get("ct_scale", 1.0), cache, folder)
+        else:
+            sys.exit(f"fiberjoin: {s['name']} has no surface volume, and the list names no scan (ct) to build it from")
+    return out
 
 
 _SEGS = {}
@@ -88,8 +100,13 @@ def _trial(job):
 def _judge(name, side, edge, centre, gap_mm, air, small):
     """Match across one gap whose far side is known, and compare the answer with it."""
     p, src = Params(), _SEGS[name]
+    view = View(src, side)
+    pixel = (edge, centre) if side in ("below", "above") else (centre, edge)
+    ref = src.node(*pixel)
+    if ref is None:
+        return None
     try:
-        r = (match if small else match_largest)(src, edge, centre, side, gap_mm, list(_SEGS.values()), p, ct=_CT[0])
+        r = (match if small else match_largest)(src, edge, centre, side, gap_mm, list(_SEGS.values()), p, ct=_CT[0], ref=ref)
     except ValueError:
         return None
     if name not in r["order"] or len(r["order"]) < 4:
@@ -105,13 +122,15 @@ def _judge(name, side, edge, centre, gap_mm, air, small):
         out["strip_mm"] = r["strip_mm"]
         out["own_strength"] = r["own_strength"]
     # where the hidden sheet really is beyond the gap. Traces that coincide there are equally right.
-    view, u = View(src, side), edge + int(round(gap_mm / src.px_mm))
+    u = edge + int(round(gap_mm / src.px_mm))
     half = int(p.width / src.px_mm / 2)
     truth = [q for v in range(centre - half, centre + half, 10) if (q := view.node(u, v)) is not None]
     if not truth:
         return None
     names = [c["name"] for c in r["candidates"]]
-    right = np.array([n == name or np.median(_SEGS[n].distance(np.array(truth))) * src.voxel_um <= SAME_UM for n in names])
+    own = np.array(pixel) / src.per_node
+    turns = {t.name: t for s in _SEGS.values() for t in s.turns(ref, ref, 30000 / s.voxel_um, own if s is src else None, None)}
+    right = np.array([n == name or np.median(turns[n].distance(np.array(truth))) * src.voxel_um <= SAME_UM for n in names])
     mean, sd = r["chance"]
     strength = np.array([c.get("strength", (c["score"] - mean) / (sd + 1e-9)) for c in r["candidates"]])
 
@@ -183,11 +202,11 @@ def run_match(args):
     segs = load_segments(args.segments)
     if args.source not in segs:
         sys.exit(f"{args.source} is not in {args.segments}")
-    rest = [s for n, s in segs.items() if args.include_source or n != args.source]
+    rest = list(segs.values())  # the source's other turns compete too, if it has any
     try:
         find = match if args.small else match_largest
         r = find(segs[args.source], args.edge, args.centre, args.side, args.gap[0], rest, Params(second=args.second_reading),
-                 ct=load_ct(args.segments))
+                 ct=load_ct(args.segments), exclude=None if args.include_source else lambda n: n == args.source)
     except ValueError as e:
         sys.exit(f"fiberjoin: {e}")
     print(json.dumps({k: v for k, v in r.items() if k != "links"}, indent=1))
@@ -207,7 +226,7 @@ def run_pieces(args):
     cache = cfg.get("cache") and os.path.expanduser(cfg["cache"])
     try:
         report, links = rejoin(args.trace, args.pieces, segs, cfg["voxel_um"], cfg.get("level", 1), cfg["ct"],
-                               cfg.get("ct_scale", 1.0), cache, args.work, args.workers, args.volume)
+                               cfg.get("ct_scale", 1.0), cache, args.work, args.workers, args.volume, cfg.get("follow_um"), cfg.get("patches", False))
     except (ValueError, FileNotFoundError) as e:
         sys.exit(f"fiberjoin: {e}")
     for r in report["pairs"]:

@@ -9,7 +9,9 @@ from __future__ import annotations
 import io
 import json
 import os
+import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -19,8 +21,8 @@ import tifffile
 from scipy.ndimage import binary_erosion, distance_transform_edt, map_coordinates, uniform_filter
 from scipy.spatial import cKDTree
 
-from .core import MIN_CONFIDENCE, Params, combine
-from .extend import CT
+from .core import MIN_CONFIDENCE, SAME_UM, Params, combine
+from .extend import CT, extend
 from .match import match
 from .segment import Segment, _read
 
@@ -40,11 +42,20 @@ COVER = 0.7  # share of both strips that must lie on their own piece
 LAYERS, TILE = 28, 128
 
 
-def read_mesh(path):
-    planes = [_read(str(path), f"{axis}.tif") for axis in "xyz"]
+def read_mesh(path, cache=None):
+    planes = [_read(str(path), f"{axis}.tif", cache) for axis in "xyz"]
     if None in planes:
         raise FileNotFoundError(f"{path}: x.tif, y.tif and z.tif are required")
     return np.stack([tifffile.imread(io.BytesIO(p)) for p in planes], -1).astype(float)
+
+
+def node_spacing(xyz, path, cache=None):
+    """Voxels between neighbouring nodes: what meta.json says, unless the mesh itself is clearly different."""
+    ok = (xyz > 0).all(-1)
+    real = float(np.median(np.linalg.norm(np.diff(xyz, axis=1), axis=-1)[ok[:, 1:] & ok[:, :-1]]))
+    meta = _read(str(path), "meta.json", cache)
+    scale = json.loads(meta).get("scale") if meta else None
+    return 1 / scale[1] if scale and abs(scale[1] * real - 1) < 0.2 else real
 
 
 def find_pieces(folder):
@@ -113,7 +124,7 @@ class Renderer:
         self.ok, self.ct, self.scale = (xyz > 0).all(-1), ct, scale
         self.shape = tuple(int(round(n * per_node)) for n in self.ok.shape)
         self.per = np.array(self.shape) / self.ok.shape
-        holes = np.where(self.ok[..., None], xyz, np.nan)
+        holes = np.where(self.ok[..., None], xyz, np.float32(np.nan))
         with np.errstate(invalid="ignore", divide="ignore"):
             normal = np.cross(np.gradient(holes, axis=0), np.gradient(holes, axis=1))
             normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
@@ -143,7 +154,50 @@ class Renderer:
         return out
 
 
-_STATE = {}
+class RenderedSegment(Segment):
+    """A segment without a surface volume. Each tile is built from the scan when it is first needed, and kept on disk."""
+
+    _open = OrderedDict()  # the renderers in use; they are large, so only a few stay
+
+    def __init__(self, name, mesh, voxel_um, level, ct_url, scale, cache, folder):
+        base, lev = ct_url.rstrip("/").rsplit("/", 1)
+        if not lev.isdigit():
+            raise ValueError("ct must end with its level, such as volume.zarr/0")
+        self.scan, self.scale, self.folder = f"{base}/{int(lev) + 1}", scale, Path(folder) / name / str(level)
+        xyz = read_mesh(mesh, cache)
+        per_node = node_spacing(xyz, mesh, cache) / 2**level
+        shape = [LAYERS, *(int(round(n * per_node)) for n in xyz.shape[:2])]
+        self.folder.mkdir(parents=True, exist_ok=True)
+        (self.folder / ".zarray").write_text(json.dumps(_zarray(shape)))
+        super().__init__(name, mesh, str(self.folder.parent), voxel_um, level, cache)
+
+    def _chunk(self, i, j):
+        f = self.folder / f"0.{i}.{j}"
+        if not f.exists():
+            with _LOCK:
+                if self.folder in self._open:
+                    self._open.move_to_end(self.folder)
+                else:
+                    if "scan" not in self._open or self._open["scan"].url != self.scan:
+                        self._open["scan"] = CT(self.scan, 1.0, self.cache)
+                    self._open[self.folder] = Renderer(self.xyz, self.per_node, self._open["scan"], self.scale)
+                self._open.move_to_end("scan")
+                while len(self._open) > 5:
+                    self._open.popitem(last=False)
+                r = self._open[self.folder]
+            a = r.tile(i, j)
+            tmp = f"{f}.{os.getpid()}.{threading.get_ident()}"
+            (np.zeros((LAYERS, TILE, TILE), np.uint8) if a is None else a).tofile(tmp)
+            os.replace(tmp, f)
+        return super()._chunk(i, j)
+
+
+_STATE, _LOCK = {}, threading.Lock()
+
+
+def _zarray(shape):
+    return dict(zarr_format=2, shape=shape, chunks=[LAYERS, TILE, TILE], dtype="|u1", compressor=None, fill_value=0,
+                order="C", filters=None, dimension_separator=".")
 
 
 def _render(job):
@@ -164,8 +218,7 @@ def surface_volume(xyz, per_node, level, ct_url, scale, cache, out, workers):
     r = Renderer(xyz, per_node, CT(f"{base}/{int(lev) + 1}", 1.0, cache), scale)
     d = Path(out) / str(level)
     d.mkdir(parents=True, exist_ok=True)
-    meta = dict(zarr_format=2, shape=[LAYERS, *r.shape], chunks=[LAYERS, TILE, TILE], dtype="|u1", compressor=None,
-                fill_value=0, order="C", filters=None, dimension_separator=".")
+    meta = _zarray([LAYERS, *r.shape])
     f = d / ".zarray"
     if f.exists() and json.loads(f.read_text())["shape"] != meta["shape"]:
         raise ValueError(f"{out} holds the surface volume of another trace")
@@ -178,13 +231,13 @@ def surface_volume(xyz, per_node, level, ct_url, scale, cache, out, workers):
 
 
 def _test(job):
-    a, b, side, size, edge, centre, gap_mm, (along, back) = job
+    a, b, side, size, edge, centre, gap_mm, ref, (along, back) = job
     segs, trace, ct = _STATE["segments"], _STATE["trace"], _STATE["ct"]
     edge, centre = edge + (back if side in ("above", "left") else -back), centre + along
     gap_mm += back * trace.px_mm
     row = dict(source=a, target=b, side=side, size=size, edge=edge, centre=centre, gap_mm=round(gap_mm, 2))
     try:
-        r = match(trace, edge, centre, side, gap_mm, [*segs, trace], replace(Params(), **SIZES[size]), ct=ct)
+        r = match(trace, edge, centre, side, gap_mm, [*segs, trace], replace(Params(), **SIZES[size]), ct=ct, ref=ref, measure_from=_beyond(trace, side, edge, centre, gap_mm, SIZES[size]["width"]))
     except ValueError as e:
         return {**row, "error": str(e)}
     if r["extension"] != "followed" or trace.name not in r["order"]:
@@ -194,7 +247,70 @@ def _test(job):
             "same": r["order"][0] == trace.name or trace.name in r["same_place"],
             "strength": own["strength"], "from_extension_um": own["from_extension_um"], "same_place": r["same_place"],
             "touches": own["touches"],
-            "candidates": {c["name"]: [c["strength"], c["from_extension_um"]] for c in r["candidates"]}}
+            "candidates": {c["name"]: [c["strength"], c["from_extension_um"]] for c in r["candidates"]},
+            "from_trace_um": {c["name"]: c["measured_um"] for c in r["candidates"]}}
+
+
+def _beyond(trace, side, edge, centre, gap_mm, width_mm):
+    """Nodes of the trace just beyond the gap."""
+    away = edge + (1 if side in ("below", "right") else -1) * (int(round(gap_mm / trace.px_mm)) + 3)
+    half = width_mm / trace.px_mm / 2
+    along = np.arange(int(centre - half), int(centre + half), 5)
+    found = (trace.node(*((away, v) if side in ("below", "above") else (v, away))) for v in along)
+    return np.array([q for q in found if q is not None])
+
+
+# Where two sheets touch at the cut, following the scan over the narrow cut alone lands on the trace whichever sheet it
+# takes, and so does the wrong neighbour. So the scan is followed again, on a fine grid, from some way before the cut to as
+# far beyond it, where the sheets have parted again. A wide strip slips to a touching sheet less easily than a narrow one,
+# so only the widest strips that could be tested from both pieces are used.
+BEFORE_MM, FINE_VOXELS, STAYS_UM, LOST_UM = (0.3, 0.5, 0.8), 5, 45.0, 300.0
+ALONE_UM = 35.0  # nearer than this, it is enough for `likely` where the other tests left the pair open
+
+
+def _from_before(job):
+    """How far from the trace, in um, the scan leads when it is followed from before the cut to as far beyond it. job: as
+    for _test(), then the distance in mm. None: it could not be followed."""
+    *test, before = job
+    _, _, side, size, edge, centre, gap_mm = test[:7]
+    trace, ct = _STATE["trace"], _STATE["ct"]
+    back = int(round(before / trace.px_mm)) * (1 if side in ("above", "left") else -1)
+    usual, ct.node_voxels = ct.node_voxels, min(ct.node_voxels, FINE_VOXELS)
+    try:
+        led, _ = extend(trace, edge + back, centre, side, gap_mm + 2 * before, SIZES[size]["width"], ct)
+    except ValueError:
+        return None
+    finally:
+        ct.node_voxels = usual
+    return float(np.median(trace.distance(led))) * trace.voxel_um
+
+
+def widest(tests):
+    """The widest strips that could be tested from both pieces, or None."""
+    return next((size for size in SIZES if len({t["source"] for t in tests if t["size"] == size and "verdict" in t}) == 2), None)
+
+
+def off_from_before(led):
+    """led: (piece, mm before the cut, um from the trace or None). One distance in um: for each start the piece that leads
+    further off, then the mean over the starts on a log scale, so that one bad start does not decide alone."""
+    if len({piece for piece, _, _ in led}) < 2:
+        return LOST_UM
+    off = []
+    for start in sorted({before for _, before, _ in led}):
+        by_piece = {}
+        for piece, before, um in led:
+            if before == start:
+                by_piece.setdefault(piece, []).append(LOST_UM if um is None else min(um, LOST_UM))
+        off.append(max(np.median(v) for v in by_piece.values()))
+    return float(np.exp(np.mean(np.log(np.array(off) + 10))) - 10)
+
+
+def after_following(decision, um, list_holds):
+    """The answer once the scan has been followed from before the cut and led um from the trace: a link has to stay near it.
+    A pair left open is likely if it stays nearer still, unless the listed wraps contradict each other there."""
+    if decision in ("join", "likely"):
+        return decision if um < STAYS_UM else "unsure"
+    return "likely" if decision in ("unsure", "unstable") and um < ALONE_UM and list_holds else decision
 
 
 def together(one, two, own="trace"):
@@ -267,9 +383,21 @@ def off_the_trace(tests):
     return any(np.median(a) >= LANDS_AT_WORST for a in apart.values())
 
 
-def decide(tests):
+def patches_part(tests):
+    """For a list of patches that may overlap: does one of them lie on the trace on one side of the cut and near it, but
+    off it, on the other? Then the trace changes sheet there, or that patch does."""
+    seen = {}
+    for t in tests:
+        for name, d in t.get("from_trace_um", {}).items():
+            if d is not None and name != "trace":
+                seen.setdefault(name, {}).setdefault(t["source"], []).append(d)
+    ends = [sorted(np.median(d) for d in by_side.values()) for by_side in seen.values() if len(by_side) == 2]
+    return any(a <= SAME_UM < b <= 400 for a, b in ends)
+
+
+def decide(tests, patches=False):
     """join: at one strip size both pieces lead to each other, and no confident test points elsewhere; or the scan leads
-    from each to the other, see led_both_ways().
+    from each to the other, see led_both_ways(). patches: the list holds overlapping patches, not one trace per wrap.
     likely: not so, but two opposite tests do when their evidence is averaged. These are less certain.
     rejoin() repeats the tests of both with the strips moved a little, and calls those that do not hold unstable."""
     sure = [t for t in tests if t.get("verdict") == "match"]
@@ -280,7 +408,7 @@ def decide(tests):
         return "not testable"
     if no:
         return "conflict" if yes else "other sheet"
-    if wraps_overlap(ran) or off_the_trace(ran):
+    if off_the_trace(ran) or (patches_part(ran) if patches else wraps_overlap(ran)):
         return "unsure"
     if yes or led_both_ways(ran):
         return "join"
@@ -332,36 +460,50 @@ def groups(names, joins):
     return sorted((g for g in out.values() if len(g) > 1), key=len, reverse=True)
 
 
-def rejoin(trace_path, folder, segments, voxel_um, level, ct_url, ct_scale, cache, work, workers=3, volume=None):
+def rejoin(trace_path, folder, segments, voxel_um, level, ct_url, ct_scale, cache, work, workers=3, volume=None, follow_um=None, patches=False):
     """Test all facing pieces. segments: the neighbouring wraps, which compete with the trace itself."""
     xyz = read_mesh(trace_path)
     pieces = find_pieces(folder)
     labels = label_nodes(xyz, pieces)
-    ok = (xyz > 0).all(-1)
-    step = np.linalg.norm(np.diff(xyz, axis=1), axis=-1)[ok[:, 1:] & ok[:, :-1]]
-    meta = _read(str(trace_path), "meta.json")
-    scale = json.loads(meta).get("scale") if meta else None
-    spacing = 1 / scale[1] if scale else float(np.median(step))
+    spacing = node_spacing(xyz, trace_path)
     per_node = spacing / 2**level
     volume = volume or surface_volume(xyz, per_node, level, ct_url, ct_scale, cache, work, workers)
     trace = Segment("trace", str(trace_path), volume, voxel_um, level, cache)
     if any(s.name == trace.name for s in segments):
         raise ValueError("no segment in the list may be called 'trace'")
     node_mm = spacing * voxel_um / 1000
-    names, jobs = list(pieces), []
+    names, jobs, refs = list(pieces), [], {}
     for size, p in SIZES.items():
         for (a, b, side), (edge, centre, gap) in facing(labels, node_mm, p["strip"], p["width"]).items():
+            at = xyz[(edge, centre) if side in ("below", "above") else (centre, edge)]
+            if (at <= 0).any():
+                at = xyz[labels == a][0]
+            # both directions of a test count the turns of a long mesh from the same point
+            ref = refs.setdefault((min(a, b), max(a, b), size, side in ("below", "above")), at)
             jobs.append((names[a - 1], names[b - 1], side, size, int((edge + 0.5) * trace.per_node),
-                         int((centre + 0.5) * trace.per_node), gap * node_mm))
+                         int((centre + 0.5) * trace.per_node), gap * node_mm, ref))
     _STATE.update(segments=segments, trace=trace, ct=CT(ct_url, ct_scale))
+    if follow_um:
+        _STATE["ct"].node_voxels = follow_um * ct_scale / voxel_um
     pairs, moved = {}, {}
     with ProcessPoolExecutor(workers) as pool:
         for t in pool.map(_test, [(*j, (0, 0)) for j in jobs]):
             pairs.setdefault(tuple(sorted((t["source"], t["target"]))), []).append(t)
-        first = {k: decide(ts) for k, ts in pairs.items()}
+        first = {k: decide(ts, patches) for k, ts in pairs.items()}
         again = [(k, m, j) for m in SHIFTS for j in jobs if first[k := tuple(sorted(j[:2]))] in ("join", "likely")]
         for (k, m, _), t in zip(again, pool.map(_test, [(*j, m) for _, m, j in again])):
             moved.setdefault(k, {}).setdefault(m, []).append(t)
+        held, led = {}, {}
+        for k, by_move in moved.items():
+            repeats = {f"{along},{back}": decide(r, patches) for (along, back), r in by_move.items()}
+            held[k] = holds(first[k], repeats.values()), repeats
+        # asked of the links, and of the pairs left open: neither linked nor refused by a confident test
+        use = {k: widest(ts) for k, ts in pairs.items() if first[k] in ("join", "likely", "unsure")}
+        ran = {(t["source"], t["target"], t["side"], t["size"]) for k, size in use.items() for t in pairs[k]
+               if "verdict" in t and t["size"] == size}
+        last = [(*j, before) for j in jobs if j[:4] in ran for before in BEFORE_MM]
+        for j, um in zip(last, pool.map(_from_before, last)):
+            led.setdefault(tuple(sorted(j[:2])), []).append((j[0], j[-1], um))
     whole = np.where((labels[1:, 1:] == labels[:-1, :-1]) & (labels[1:, :-1] == labels[:-1, 1:]) & (labels[1:, 1:] == labels[1:, :-1]),
                      labels[1:, 1:], 0)  # cells whose four corners are in one piece
     area = np.bincount(whole.ravel(), minlength=len(names) + 1)[1:] * node_mm**2 / 100
@@ -369,13 +511,18 @@ def rejoin(trace_path, folder, segments, voxel_um, level, ct_url, ct_scale, cach
     for (a, b), ts in sorted(pairs.items()):
         row = dict(pieces=[a, b], decision=first[a, b])
         if row["decision"] in links:
-            repeats = {f"{along},{back}": decide(r) for (along, back), r in moved[a, b].items()}
-            n = holds(row["decision"], repeats.values())
+            n, repeats = held[a, b]
             row.update(held_when_moved=f"{n}/{len(repeats)}", when_moved=repeats)
             if n < len(repeats):
                 row.update(decision="unstable", before_moving=row["decision"])
+        ran = [t for t in ts if "verdict" in t]
+        um = off_from_before(led.get((a, b), []))  # LOST_UM if it could not be followed from both pieces
+        now = after_following(row["decision"], um, not (patches_part(ran) if patches else wraps_overlap(ran)))
+        if (a, b) in led:
+            row.update(off_the_trace_from_before_um=round(um, 1))
+        if now != row["decision"]:
+            row.update(decision=now, before_following_further=row["decision"])
         if row["decision"] in links:
-            ran = [t for t in ts if "verdict" in t]
             good = [t for t in ran if t["verdict"] == "match" and t["same"]]
             row.update(tests_that_match=f"{len(good)}/{len(ran)}", median_strength=float(np.median([t["strength"] for t in ran])))
             pts = join_points(xyz, labels, names.index(a) + 1, names.index(b) + 1, node_mm)

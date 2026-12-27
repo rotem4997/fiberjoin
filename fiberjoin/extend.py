@@ -19,6 +19,8 @@ NODE_VOXELS = 20  # mesh spacing the solver works with, in CT voxels
 class CT:
     """Trilinear samples of one level of a scan (zarr v2, uint8), read chunk by chunk."""
 
+    node_voxels = NODE_VOXELS  # a list can ask for a finer grid, which holds on to thin or crowded sheets better
+
     def __init__(self, url, scale=1.0, cache=None):
         self.url, self.scale, self.cache = url.rstrip("/"), scale, cache and os.path.expanduser(cache)
         raw = _read(self.url, ".zarray", self.cache)
@@ -46,27 +48,48 @@ class CT:
         p = xyz[..., ::-1].reshape(-1, 3)
         low = np.floor(p).astype(int)
         part = (p - low).astype(np.float32)
-        corners = []
-        for o in np.ndindex(2, 2, 2):
-            i = np.clip(low + o, 0, self.shape - 1)
-            corners.append((o, i, np.ravel_multi_index((i // self.chunk).T, self.grid)))
-        need = np.unique(np.concatenate([np.unique(k) for _, _, k in corners])).tolist()
+        # for both corners along each axis: the weight, the chunk's part of the key and the place inside the chunk
+        ends = []
+        for k in range(3):
+            step, size = int(np.prod(self.grid[k + 1 :])), int(np.prod(self.chunk[k + 1 :]))
+            for o in (0, 1):
+                i = np.clip(low[:, k] + o, 0, self.shape[k] - 1)
+                c = i // self.chunk[k]
+                ends.append((part[:, k] if o else 1 - part[:, k], c * step, (i - c * self.chunk[k]) * size))
+        corners = [(ends[a], ends[2 + b], ends[4 + c]) for a, b, c in np.ndindex(2, 2, 2)]
+        keys = [x[1] + y[1] + z[1] for x, y, z in corners]
+        need = np.flatnonzero(np.bincount(np.concatenate(keys))).tolist()
         with self._lock:
             missing = [k for k in need if k not in self._chunks]
-            with ThreadPoolExecutor(16) as pool:
-                self._chunks.update(zip(missing, pool.map(self._load, missing)))
-            chunks = {k: self._chunks[k] for k in need}
-            for k in list(self._chunks)[: max(len(self._chunks) - 200, 0)]:
+            if missing:
+                with ThreadPoolExecutor(16) as pool:
+                    self._chunks.update(zip(missing, pool.map(self._load, missing)))
+            chunks = [self._chunks[k] for k in need]
+            for k in list(self._chunks)[: max(len(self._chunks) - max(200, len(need)), 0)]:
                 del self._chunks[k]
+        slot = np.zeros(need[-1] + 1, int)
+        slot[need] = np.arange(len(need)) * int(np.prod(self.chunk))
+        values = np.concatenate([c.ravel() for c in chunks])
         out = np.zeros(len(p), np.float32)
-        for o, i, key in corners:
-            value = np.empty(len(p), np.float32)
-            inside = i % self.chunk
-            order = np.argsort(key, kind="stable")
-            for idx in np.split(order, np.flatnonzero(np.diff(key[order])) + 1):
-                value[idx] = chunks[int(key[idx[0]])][tuple(inside[idx].T)]
-            out += value * np.prod(np.where(o, part, 1 - part), axis=1)
+        for (x, y, z), key in zip(corners, keys):
+            out += values[slot[key] + x[2] + y[2] + z[2]] * (x[0] * y[0] * z[0])
         return out.reshape(xyz.shape[:-1])
+
+
+def _nodes_at(xyz, valid, rows, cols):
+    """Mesh points at fractional rows and columns, and which of them have all their corners."""
+    r, c = np.meshgrid(rows, cols, indexing="ij")
+    i, j = np.floor(r + 1e-6).astype(int), np.floor(c + 1e-6).astype(int)
+    u, v = np.clip(r - i, 0, 1), np.clip(c - j, 0, 1)
+    out, ok = np.zeros((*r.shape, 3)), np.ones(r.shape, bool)
+    for a, b in np.ndindex(2, 2):
+        w = (u if a else 1 - u) * (v if b else 1 - v)
+        w[w < 1e-3] = 0
+        p, q = np.minimum(i + a, len(xyz) - 1), np.minimum(j + b, xyz.shape[1] - 1)
+        ok &= valid[p, q] | (w == 0)
+        out += w[..., None] * xyz[p, q]
+    out[~ok] = 0
+    return out, ok
 
 
 def extend(source, edge, centre, side, gap_mm, width_mm, ct):
@@ -79,21 +102,22 @@ def extend(source, edge, centre, side, gap_mm, width_mm, ct):
     if side in ("right", "left"):
         xyz, valid = xyz.swapaxes(0, 1), valid.T
     per, px = source.per_node, source.px_mm
-    step = max(1, int(round(NODE_VOXELS / (source.spacing * ct.scale))))
+    step = getattr(ct, "node_voxels", NODE_VOXELS) / (source.spacing * ct.scale)  # in mesh nodes; below 0.75 the mesh is interpolated
+    step = step if step < 0.75 else max(1, int(round(step)))
     first, sign = int(edge / per), -1 if side in ("above", "left") else 1
     n = int(np.ceil(gap_mm / px / per / step))
     rows = first + sign * step * np.arange(-ROWS + 1, 1)
     cols = np.arange(int((centre - width_mm / px / 2) / per), int((centre + width_mm / px / 2) / per), step)
-    if rows.min() < 0 or rows.max() >= len(xyz) or cols.min() < 0 or cols.max() >= xyz.shape[1]:
+    if rows.min() < 0 or rows.max() > len(xyz) - 1 or cols.min() < 0 or cols.max() > xyz.shape[1] - 1:
         raise ValueError("the source mesh is too small behind the edge")
     pts = np.zeros((ROWS + n, len(cols), 3))
     known = np.zeros(pts.shape[:2], bool)
-    known[:ROWS] = valid[np.ix_(rows, cols)]
-    pts[:ROWS] = np.where(known[:ROWS, :, None], xyz[np.ix_(rows, cols)] * ct.scale, 0)
+    pts[:ROWS], known[:ROWS] = _nodes_at(xyz, valid, rows, cols)
+    pts[:ROWS] *= ct.scale
     if known[:ROWS].mean() < 0.8:
         raise ValueError("the source mesh is mostly empty behind the edge")
     solve = np.zeros_like(known)
     solve[ROWS:] = True
     plate = reconstruct(pts, known, solve, None, "plate")
-    followed = adaptive(pts, known, solve, ct)
+    followed = adaptive(pts, known, solve, ct, plate=plate)
     return followed[-1] / ct.scale, plate[-1] / ct.scale

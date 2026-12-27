@@ -18,14 +18,17 @@ def _cover(a):
     return float((a[a.shape[0] // 2] > 0).mean())
 
 
-def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_mm=3.0, exclude=None, ct=None):
+def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_mm=3.0, exclude=None, ct=None, ref=None, measure_from=None):
     """edge: last source pixel before the gap, along the side's axis. centre: position along the edge.
 
     Where the far side lies is guessed by extending the source mesh in a straight line, so only the source
-    and the candidates' own meshes are used. exclude(name) can drop candidates.
+    and the candidates' own meshes are used. exclude(name) can drop candidates. measure_from: points; the distance of every candidate from them is reported.
 
     With ct, the scan the meshes were traced on, the source sheet is also followed through the gap, and the fibre
     match is weighed against how far each candidate lies from where that ends.
+
+    A mesh that goes round the scroll more than once competes with each of its turns. The turn that the source lies on
+    keeps the mesh's name. ref: see Segment.turns; two opposite tests of one gap should share it.
     """
     px = source.px_mm
     h, w, gap = (int(round(v / px)) for v in (p.strip, p.width, gap_mm))
@@ -48,6 +51,9 @@ def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_m
     near = describe(strip, True, gap, px, weights, p)
     near_two = describe_scales(strip, True, gap, px, p) if p.second else None
     scores, detail, skipped, chance, scores_two, chance_two = {}, {}, {}, [], {}, []
+    here = np.array(src.to_pixel(u_edge, v_mid)) / source.per_node
+    candidates = [t for c in candidates for t in c.turns(target, target if ref is None else ref, max_dist_mm / voxel_mm,
+                                                         here if c.name == source.name else None)]
     for c in candidates:
         if exclude and exclude(c.name):
             continue
@@ -91,6 +97,11 @@ def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_m
         if p.second:
             strength = (strength + above_chance(list(scores_two.values()), chance_two)) / 2
         _weigh(out, detail, list(scores), strength, source, edge, centre, side, gap_mm, candidates, ct, p)
+    if measure_from is not None:
+        segs = {c.name: c for c in candidates}
+        for c in out["candidates"]:
+            d = segs[c["name"]].distance(measure_from) if len(measure_from) else [np.nan]
+            c["measured_um"] = round(float(np.median(d)) * source.voxel_um, 1) if len(measure_from) else None
     for k in ("strength", "margin"):
         if out[k] is not None:
             out[k] = round(out[k], 2)
