@@ -11,9 +11,9 @@ Two commands:
 - `fiberjoin match`: which wrap continues this one across a gap or a tear?
 - `fiberjoin pieces`: a sheet-switch checker such as [OneSheet](https://github.com/praysimanjuntak/onesheet) cut this trace; which pieces still belong together?
 
-Status: 0.7.0, a research prototype. If you joined pieces with 0.6.0 or earlier, run them again: `pieces` now makes [fewer wrong joins where two sheets touch](#070-where-two-sheets-touch). It still makes some, there and [at gaps](#known-weakness-of-pieces-gaps-between-the-pieces).
+Status: 0.7.0, a research prototype. It has a known [fault in measuring distance beside a hole or an edge](#known-fault-distances-beside-a-hole-or-an-edge). If you joined pieces with 0.6.0 or earlier, run them again: `pieces` now makes [fewer wrong joins where two sheets touch](#070-where-two-sheets-touch). It still makes some, there and [at gaps](#known-weakness-of-pieces-gaps-between-the-pieces).
 
-## Try it on a real tear
+## Try it on a gap in a trace
 
     git clone https://github.com/rotem4997/fiberjoin
     cd fiberjoin
@@ -28,7 +28,9 @@ The strip above the tear is the same three times; below it are three of the seve
 
 ## Results
 
-### Real tears never used before
+### Gaps never used before
+
+These places were found by code: the trace crosses 0.4 mm or more of empty space along at least 40% of its lines (60% in PHerc0172). This page calls them tears for short, but not all of them are. In a rough check of 30 such places in PHerc0139, PHerc0172 and PHerc0009B the papyrus was broken, holed or crumpled at about 22, with a clear break over most of the width at only 4; at the other 8 (of the 15 checked in PHerc0139) the sheet goes on and the trace runs beside it, which is easier to follow in the scan than a real hole. PHerc1667 was not checked.
 
 239 tears from three scrolls, set aside until the rule was final. 137 could be measured; at the others there was too little surface, or the true wrap could not be compared.
 
@@ -38,6 +40,12 @@ The strip above the tear is the same three times; below it are three of the seve
 | PHerc0172 | 20 | 14% | 6 | 9 | **8** | 2 of 2 |
 | PHerc1667 | 51 | 16% | 23 | 20 | **29** | 2 of 2 |
 | all | 137 | 13% | 41% | 44% | **57%** | 17 of 17 |
+
+Newer tools build on fiberjoin and report better results on some of this. These are their figures; we have not run them.
+
+- [plymatch](https://github.com/CarlQLange/vesuvius-plymatch) by Carl Lange (MIT) replaces the fibre comparison with two small neural networks. On the 137 tears above it reports the right wrap first in 106, against our 78, and 94 against 78 with its strips drawn again from the scan. It is sure more often, and was right in 42 of 44 of those; fiberjoin in 17 of 17. On PHerc0009B both have 17 of 21.
+- [wrapcode](https://huggingface.co/RDS777/wrapcode) by RDS777 (MIT) compares fibres over simulated gaps of 2 to 22 mm in PHercParis4. At 5 and 12 mm it reports more right answers than fiberjoin with default settings; with our finer grid the difference is not established, and it says it fails on windings 59 to 76.
+- [rectobridge](https://github.com/sqa2022/rectobridge/blob/main/CONTINUATIONS.md) by sqa2022 (MIT) ranks our published hidden-gap measurements by another rule. It reports the right sheet first in 593 of 792 cases, against our 553; the rule was chosen on 588 of them.
 
 - With the true wrap taken off the list it never said "match" (0 of 137). In 42 other tears the true wrap could not be compared, and there too it never said "match".
 - Against following the scan alone, 38 tears were gained and 20 lost (sign test, p = 0.025). In PHerc0172, with 20 tears, there was no gain.
@@ -72,9 +80,29 @@ The test used new places in four scrolls (PHerc0009B, PHerc0139, PHerc0172, PHer
 
 [Rule, places, scripts and all answers](results/0.7.0/).
 
+### Known fault: distances beside a hole or an edge
+
+Found after the release of 0.7.0, and still in it. The distance from a point to a traced surface can be wrong where the nearest node of the mesh lies beside a hole or at the edge: the direction of the surface was worked out there from neighbours that do not exist. In the example that showed it, 65 to 90 um was reported where the true distance was 1 um. `match` and `pieces` use this distance, always as the middle value over a strip, so most answers do not feel it.
+
+What was run again, 0.7.0 as it is against 0.7.0 with only this distance corrected:
+
+| published figures | distances that moved | figures that change |
+|---|---|---|
+| 0.7.0, the 311 places of the table above, all 925 answers | in 142 answers | none |
+| tears, PHerc0139, PHerc0172 and PHerc0009B (162 tears) | in 23 tears | none |
+| hidden gaps, PHerc0172, 2 and 5 mm (the 124 cases of the table below) | in 6 cases | none |
+| `pieces` on the 191 cuts of w024 to w035, 0.6.0's rule | in 56 cuts, by any rule | one `join` (w033 63\|77) becomes `unstable`: 48 joins hold instead of 49, 44 of them right instead of 45 |
+
+- Your own answers can change where a piece has a hole or an edge close to the cut. On those 191 cuts 0.7.0 gives a weaker answer at three places and a stronger one nowhere. The separate unrolling puts all three on one sheet, so there the correction costs right links.
+- The rerun of the PHerc1667 tears was stopped part way and is not counted. The hidden gaps there and in PHerc0139 were not rerun.
+- Of the [places from sheetwalk](#at-natural-changes-of-sheet-it-joins-too-often) only the 28 pairs that 0.7.0 had turned down by this distance were looked at again. One wrong pair (w031) then passes: 43 um instead of 46, where the limit is 45. So 0.7.0's wrong links there would be 17 of 218 instead of 16. The pairs it had not turned down were not run again.
+- Nothing else on this page was run again. That includes [PHercParis4](#phercparis4), where small patches have many edges, so the fault may matter most there; the OneSheet trace in 54 pieces and the other cut traces; the comparison with windcon; and the wrong cuts of 0.5.0 and 0.6.0.
+- The 191 cuts were worked out with the tool's own functions in a script, not through the command. The joins of 0.5.0 there do not change.
+- The table of tears is 0.3.0's. 0.7.0 gives slightly different counts for PHerc0139 with or without the correction: fibres only 28, follow the scan 30, both 40 of 66, where the table says 27, 31 and 41. "match" is right 13 of 13 times in both.
+
 ### Known weakness of `pieces`: gaps between the pieces
 
-Found after the release of 0.6.0. The counts here are those of 0.6.0; the new check also crosses the gap, but this was not tested by itself. It limits what every `pieces` result on this page shows. The `match` results, on real tears and hidden gaps, are not affected.
+Found after the release of 0.6.0. The counts here are those of 0.6.0; the new check also crosses the gap, but this was not tested by itself. It limits what every `pieces` result on this page shows. The `match` results, on tears and hidden gaps, are not affected.
 
 To compare two pieces, `pieces` lays a strip on each side of the cut. Only 70% of a strip has to lie on its own piece, so the strip can reach into the gap. If the trace changes sheet in that part of the gap, the test does not cross the change and can miss it. On real OneSheet cuts of six PHerc0139 wraps, at least one strip had most of its inner edge off its piece in about 70% of the tests.
 
@@ -139,7 +167,7 @@ OneSheet was run on six official PHerc0139 wraps. Pieces were joined only when e
 |---|---|---|---|---|
 | hidden gaps, 2 mm | 171 | 75 (1) | 52 (4) | 99 |
 | hidden gaps, 5 mm | 140 | 18 (0) | 5 (2) | 20 |
-| real tears, 0.3.0 held-out set | 239 | 17 (0) | 21 (5) | 31 |
+| tears, 0.3.0 held-out set | 239 | 17 (0) | 21 (5) | 31 |
 
 fiberjoin joined 67 of 339 gaps across the scroll's height, windcon 1. Along the winding windcon joined 77 of 211 (11 wrong), fiberjoin 43 (none wrong). windcon was not made to jump gaps of this size, and unlike fiberjoin it needs no existing patches. [Method, limits and all places](results/windcon/README.md).
 
@@ -219,7 +247,7 @@ The final test used new places in three scrolls, with everything fixed beforehan
 - **The test did not quite meet its own condition**, which was no wrong join at all. The one left is w086 to w087 in PHerc0172, in a crushed fold. Neither the scan nor the fibres support the official trace there (45 to 90 um off, fibres at chance), so it may be the trace that changes sheet, but slices of the scan did not settle it. 0.5.0 makes the same join.
 - The gain in right joins, 75 against 63, comes from PHerc0172 alone. In the other two scrolls 0.6.0 joins one fewer than 0.5.0.
 - **The last row:** in 31 of its 34 joins the two official traces lie within 47 um of each other on both sides of the cut, so they probably follow one sheet and the join is probably not an error. The other 3 are among 107 cuts where the traces do part, and there it may join to the neighbour. List every wrap you have.
-- On the 191 cuts of w024 to w035, used to choose the 15 um, 0.6.0 itself gives 49 joins that hold and 6 `likely`. By the separate unrolling the joins are 45 right, 3 unclear and 1 on different sheets (w034 57|72, crushed); the 6 `likely` are right. On the 54 pieces, 12 joins hold instead of 10, all 12 on one sheet of that unrolling.
+- On the 191 cuts of w024 to w035, used to choose the 15 um, 0.6.0 itself gives 49 joins that hold and 6 `likely`. By the separate unrolling the joins are 45 right, 3 unclear and 1 on different sheets (w034 57|72, crushed); the 6 `likely` are right. With the [distance beside holes and edges](#known-fault-distances-beside-a-hole-or-an-edge) corrected, 48 hold and 44 are right. On the 54 pieces, 12 joins hold instead of 10, all 12 on one sheet of that unrolling.
 - **Corrected after the release.** The counts on this page first came from a separate script, which decides a little differently from `pieces` whether another wrap lies on the trace. They are now counted by the tool's own rule. The table above first said 78 right joins for 0.6.0 and 65 for 0.5.0 (now 75 and 63), and 2 and 52 wrong ones for 0.5.0 (now 1 and 48). In the 0.5.0 test with 438 wrong cuts there are still no wrong links, 59 right joins hold instead of 58, and the right `likely` links went from 19 (15 after the repeats) to 17 (14). For w024 to w035 it said 53 joins, 51 right, 2 unclear and none wrong.
 - The sections on 0.4.0 and 0.5.0 still show the first count for w024 to w035. By the tool's rule 8 of those 191 first answers of 0.5.0 change: 63 `join` instead of 65, and one of them, w033 14|16, is a real change of sheet. 0.6.0 calls that one `unstable`.
 - A wrong cut is put together from two tests, not run as one trace. As a check, traces really put together this way at 4 of the wrong cuts were run through the installed 0.6.0. Three gave the same answer as the count. At w086 to w087, the one wrong join left, it said `unsure`, but it had chosen another place and gap there, so we still count it as wrong.
@@ -292,7 +320,7 @@ The tool picks one wrap out of about 10. "Follow the scan" is Papyrus Profile Tr
 |---|---|---|---|---|---|---|
 | hidden gaps, 2 mm | 171 | 11% | 63% | 76% | **82%** | 74 of 75 |
 | hidden gaps, 5 mm | 140 | 12% | 42% | 51% | **59%** | 18 of 18 |
-| real tears, 2-3 mm | 127 | 11% | 31% | 36% | **52%** | 10 of 10 |
+| tears, 2-3 mm | 127 | 11% | 31% | 36% | **52%** | 10 of 10 |
 
 Following the scan alone rarely gives grounds for a "match": fitted the same way, distance alone reached the limit in 1 of the 311 hidden gaps, against 93 (92 right) for both together.
 
@@ -310,15 +338,15 @@ How this was done:
 
 - The three numbers of the combining rule and the "match" limit were fitted on 204 other hidden gaps in PHerc0139 and PHerc0172, then frozen. PHerc1667 was not used at all before its test, but is scanned and traced differently.
 - Hidden gaps are places in official segments where the tool may not see the mesh beyond the edge. The papyrus is still in the scan there, which helps following it.
-- Real tears are places where at least 40% (PHerc0139) or 60% (PHerc0172) of the lines across the gap, over 12 mm, meet 0.4 mm or more of empty space. All 159 found were tried; 32 had too little surface beside them. 113 of the 127 are in PHerc0172.
+- Tears are here places where at least 40% (PHerc0139) or 60% (PHerc0172) of the lines across the gap, over 12 mm, meet 0.4 mm or more of empty space. All 159 found were tried; 32 had too little surface beside them. 113 of the 127 are in PHerc0172.
 
 ### Limits
 
-- The gain over following the scan is clear on real tears (30 cases gained, 10 lost). On hidden gaps it is smaller (53 gained, 31 lost).
-- On real tears it seldom commits. The rest is a ranked guess, and about 4 in 10 tears have too little surface beside them to be tested.
+- The gain over following the scan is clear on tears (30 cases gained, 10 lost). On hidden gaps it is smaller (53 gained, 31 lost).
+- On tears it seldom commits. The rest is a ranked guess, and about 4 in 10 tears have too little surface beside them to be tested.
 - "Right" means the same wrap as the official trace, or a trace within 47 um of it. The official trace itself can be wrong at a tear. Neighbouring wraps often share a tear, so the cases are not independent.
 - Papyrus Profile Transport was made for repairing surfaces, not for choosing a wrap. Its `adaptive` mode is used because it did best of its five on the first 132 cases.
-- An earlier test emptied the gap artificially and made the fibres look better than following the scan. Real tears did not confirm that.
+- An earlier test emptied the gap artificially and made the fibres look better than following the scan. The tears did not confirm that.
 - The joins load into the spiral fitter, but have not been shown to improve a fit. In short CPU fits of three small areas of PHerc0139, the share of the surface with the right sheet and the right spacing hardly changed: 13%, 34% and 26% without joins, 12%, 37% and 26% with the 102 joins of 0.5.0.
 - It needs surface volumes of both patches at the same pixel size.
 
@@ -341,6 +369,8 @@ From a clone of this repository:
 
     pip install ".[compressed]"
 
+Known fault: `pieces` stops with `KeyError: 'renderer'` where Python starts its workers as new processes, as on macOS, Windows, and Linux from Python 3.14 ([issue 1](https://github.com/rotem4997/fiberjoin/issues/1)). `match` is not affected. The fix comes with the next version.
+
 ## Use
 
 List the segments in a JSON file. Paths can be local, https or `s3://vesuvius-challenge-open-data/...`. `examples/` holds three ready lists.
@@ -357,7 +387,7 @@ List the segments in a JSON file. Paths can be local, https or `s3://vesuvius-ch
 - `--side`: where the gap lies, seen from the source segment (`below`, `above`, `left`, `right`).
 - `--edge`: the last good row (above/below) or column (left/right), in pixels of the chosen level.
 - `--centre`: the position along that edge. The strip compared is 48 mm wide and 5 mm deep, or 48 x 3, or 24 x 3: the largest that can be measured there. `--small` always takes 24 x 3.
-- `--include-source`: lets the segment compete with itself, as in this hidden-gap example. Leave it out for a real gap.
+- `--include-source`: lets the segment compete with itself, as in this hidden-gap example or at a tear inside one trace. Leave it out where the trace ends at the gap.
 
 It prints the ranked candidates, `confidence`, `none_of_these` (the chance that the true sheet is not in the list), `same_place` (traces that coincide with the winner there) and a verdict, `match` or `unsure`. `--points` writes confident links as same-winding point pairs in VC3D's point collection JSON. Coordinates are those of the mesh; use `--scale` to change frame.
 
@@ -379,6 +409,8 @@ A mesh that goes round the scroll more than once, as in PHercParis4, competes tu
 - `unsure`, `other sheet` (a confident test led to another wrap) or `conflict` (both).
 - `not testable`: too little surface.
 
+`pieces` needs mesh that still runs across the cut. Where the trace itself has a hole there, it usually gives no answer: with 0.75 mm of mesh missing, 8 of 8 places we tried came out `not testable`, while all 8 could be tested with the mesh whole (PHerc0139, default options). For a tear inside one trace use `match` with `--include-source`; it needs an edge at least 24 mm wide and 3 mm deep.
+
 The ends of each point pair lie inside the pieces, because the fitter often fails to attach points on a rim.
 
 ### Reproduce
@@ -392,7 +424,7 @@ Hidden-gap tables (3 to 10 minutes per line on 4 cores):
     fiberjoin benchmark examples/PHerc0139.json --gap 2 --trials 70 --seed 9000 --small
     fiberjoin benchmark examples/PHerc1667.json --gap 2 --trials 160 --seed 9000 --small
 
-Use `--gap 5` for the 5 mm rows and PHerc0172 with 70 trials. The `fit_` files in `results/` used `--seed 0 --trials 60`. The raw trials are there too, with the real tears (`real_tears.json`), the first comparison (`comparison/`) and the results of version 0.1.0. Tests: `pip install .[test] && pytest`.
+Use `--gap 5` for the 5 mm rows and PHerc0172 with 70 trials. The `fit_` files in `results/` used `--seed 0 --trials 60`. The raw trials are there too, with the tears (`real_tears.json`), the first comparison (`comparison/`) and the results of version 0.1.0. Tests: `pip install .[test] && pytest`.
 
 ## How it works
 
