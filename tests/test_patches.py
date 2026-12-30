@@ -141,15 +141,17 @@ def scroll(tmp_path_factory):
     shape = np.array([high, wide, 4000 + int(RADIUS) + 40 - x0])
     y, x = np.meshgrid(np.arange(wide) + y0 - 4000, np.arange(shape[2]) + x0 - 4000, indexing="ij")
     r, turn = np.hypot(x, y), np.arctan2(y, x) * RADIUS
-    vol = np.full(shape, 10, np.float32)
+    sheets = []
     for k in range(SHEETS):
-        off = r - (RADIUS - k * SPACING)
-        body = np.exp(-((off / 4.0) ** 4))
         up, along = (gaussian_filter1d(rng.standard_normal(1600), 2.5) for _ in range(2))
-        up, along = up / up.std() * 18, along / along.std() * 18
-        fibre = np.where(off < 0, along[np.arange(high)][:, None, None], up[np.clip(turn + 800, 0, 1599).astype(int)][None])
-        vol += body[None] * (120 + fibre)
-    vol = np.clip(vol + rng.normal(0, 6, shape), 1, 255).astype(np.uint8)
+        off = r - (RADIUS - k * SPACING)
+        sheets.append((off < 0, np.exp(-((off / 4.0) ** 4)), (up / up.std() * 18)[np.clip(turn + 800, 0, 1599).astype(int)], along / along.std() * 18))
+    vol = np.empty(shape, np.uint8)
+    for z in range(0, high, 20):  # a few slices at a time: the whole scan as decimals would take over 4 GB
+        part = np.full((min(20, high - z), *shape[1:]), 10, np.float32)
+        for inner, body, up, along in sheets:
+            part += body[None] * (120 + np.where(inner, along[z : z + 20][:, None, None], up[None]))
+        vol[z : z + 20] = np.clip(part + rng.normal(0, 6, part.shape), 1, 255).astype(np.uint8)
     for level in (0, 1):  # the strips are read from the level above the one that is named
         if level:
             vol = vol[: high // 2 * 2, : wide // 2 * 2, : shape[2] // 2 * 2].reshape(high // 2, 2, wide // 2, 2, -1, 2).mean((1, 3, 5)).astype(np.uint8)
