@@ -1,18 +1,20 @@
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import tifffile
 from scipy.ndimage import gaussian_filter1d
 
-from fiberjoin.cli import main
+from fiberjoin import cli
+from fiberjoin.cli import in_words, load_segments, main, pixel_of
 from fiberjoin.core import (WEAK_FIBRES, Params, above_chance, chance_scales, combine, compare_scales, describe_scales, fit_weights, rank,
                              self_strength)
-from fiberjoin.extend import CT, _nodes_at, extend
+from fiberjoin.extend import CT, ROWS, _nodes_at, extend
 from fiberjoin.match import match, match_largest, point_collections
-from fiberjoin.pieces import (ALONE_UM, RenderedSegment, Renderer, after_following, decide, facing, find_pieces, groups, holds, join_points,
-                              label_nodes, node_spacing, point_file, off_from_before, read_mesh, STAYS_UM, together, widest)
-from fiberjoin.segment import SIDES, Segment
+from fiberjoin.pieces import (ALONE_UM, LEAST_ROWS, NOT_ASKED, RenderedSegment, Renderer, after_following, decide, facing, find_pieces, groups, hole_between, holds, join_points,
+                              label_nodes, node_spacing, point_file, off_from_before, off_where_asked, read_mesh, STAYS_UM, strip_places, together, widest)
+from fiberjoin.segment import SIDES, Segment, TooThin
 
 H, W, NODE = 900, 1600, 10
 
@@ -438,3 +440,163 @@ def test_following_from_before_the_cut_takes_links_away_and_adds_likely_ones():
         assert after_following(left_open, ALONE_UM - 1, False) == left_open  # the listed wraps contradict each other
     for refused in ("other sheet", "conflict", "not testable"):
         assert after_following(refused, 1.0, True) == refused
+
+
+def test_distance_beside_a_hole_or_rim_is_measured_from_the_nodes_that_exist(tmp_path):
+    spec = write_sheet(tmp_path, "s", 0, 1000, 0)
+    whole = Segment("s", spec["mesh"], spec["volume"], 9.362)
+    for axis in "xyz":
+        a = tifffile.imread(f"{spec['mesh']}/{axis}.tif")
+        a[:, 80:84] = -1  # a gap of four columns
+        tifffile.imwrite(f"{spec['mesh']}/{axis}.tif", a)
+    holed = Segment("s", spec["mesh"], spec["volume"], 9.362)
+    points = whole.xyz[10:60, [76, 78, 79, 84, 85, 87]].reshape(-1, 3) + [3, 0, 2]
+    assert np.allclose(holed.distance(points), 2, atol=1e-3)
+
+
+def test_a_start_without_enough_mesh_is_no_distance():
+    led = [("a", 0.3, 10.0), ("b", 0.3, 20.0), ("a", 0.5, NOT_ASKED), ("b", 0.5, 12.0), ("a", 0.8, NOT_ASKED), ("b", 0.8, NOT_ASKED)]
+    assert off_from_before(led) > off_where_asked(led) and 12 <= off_where_asked(led) <= 20
+    assert off_where_asked([(p, 0.3, NOT_ASKED) for p in "ab"]) is None
+    assert off_where_asked([("a", 0.3, None), ("b", 0.3, 5.0)]) > STAYS_UM  # followed and lost is not the same
+    um = off_from_before(led)
+    assert after_following("join", um, True, off_where_asked(led)) == "join" and after_following("join", um, True, None) == "unsure"
+    assert after_following("unsure", um, True, off_where_asked(led)) == "unsure"  # no new link from half an answer
+    between = (ALONE_UM + STAYS_UM) / 2
+    assert after_following("join", between, True, between) == "join" and after_following("join", between, True, between, True) == "unsure"
+
+
+def test_following_rests_on_the_rows_there_are():
+    class Blank:
+        scale, node_voxels = 1.0, 5
+
+        def sample(self, xyz):
+            return np.zeros(np.shape(xyz)[:-1], np.float32)
+
+    def flat(n):
+        i, j = np.mgrid[0:n, 0:40]
+        return SimpleNamespace(xyz=np.stack([5.0 * j + 5, 5.0 * i + 5, np.full(i.shape, 50.0)], -1), valid=np.ones(i.shape, bool),
+                               per_node=1, px_mm=0.05, spacing=5.0)
+
+    for n, least, asked in ((ROWS, ROWS, True), (ROWS - 5, ROWS, False), (ROWS - 5, LEAST_ROWS, True), (LEAST_ROWS - 1, LEAST_ROWS, False)):
+        call = lambda: extend(flat(n), n - 1, 20, "below", 0.2, 1.0, Blank(), least)
+        if asked:
+            led, _ = call()
+            assert np.allclose(led[..., 2], 50, atol=1)
+        else:
+            with pytest.raises(ValueError, match="behind the edge"):
+                call()
+
+
+def thin_mesh(folder, rows=60, cols=80):
+    """Points, but never two beside each other: the step of the grid cannot be measured."""
+    folder.mkdir()
+    keep = np.zeros((rows, cols), bool)
+    keep[::2, ::2] = True
+    r, c = np.mgrid[:rows, :cols] * 20.0 + 100
+    for n, a in dict(x=c, y=r, z=np.full((rows, cols), 200.0)).items():
+        tifffile.imwrite(folder / f"{n}.tif", np.where(keep, a, -1).astype(np.float32))
+    return folder
+
+
+def test_a_neighbour_too_thin_to_measure_is_left_out_and_named(tmp_path, monkeypatch, capsys):
+    ct, thin = empty_scan(tmp_path / "scan.zarr"), thin_mesh(tmp_path / "thin")
+    with pytest.raises(TooThin):
+        RenderedSegment("thin", str(thin), 9.6, 1, ct, 1.0, None, tmp_path / "surf")
+    good = str(spiral(tmp_path / "good", 1.05))
+    spec = dict(voxel_um=9.6, ct=ct, surfaces=str(tmp_path / "surf"), segments=[dict(name="thin", mesh=str(thin)), dict(name="good", mesh=good)])
+    listed = tmp_path / "list.json"
+    listed.write_text(json.dumps(spec))
+    out = []
+    assert list(load_segments(listed, left_out=out)) == ["good"] and out == ["thin"]
+    assert "thin is left out" in capsys.readouterr().err
+
+    # the run goes on with the others, and its report says who was missing
+    seen = []
+    monkeypatch.setattr(cli, "rejoin", lambda trace, pieces, segs, *a: (seen.extend(s.name for s in segs), (dict(pairs=[], groups=[]), dict(join=[], likely=[])))[1])
+    run = ["pieces", str(listed), "--trace", good, "--pieces", "p", "--points", str(tmp_path / "j.json"), "--report", str(tmp_path / "r.json")]
+    main(run)
+    assert seen == ["good"] and json.loads((tmp_path / "r.json").read_text())["left_out"] == ["thin"]
+    listed.write_text(json.dumps({**spec, "segments": spec["segments"][1:]}))
+    main(run)
+    assert "left_out" not in json.loads((tmp_path / "r.json").read_text())
+
+
+def test_a_ready_segment_too_thin_to_measure_is_left_out(vertical, tmp_path):
+    thin = dict(vertical[0], name="thin", mesh=str(thin_mesh(tmp_path / "thin", H // NODE, W // NODE)))
+    listed = tmp_path / "list.json"
+    listed.write_text(json.dumps(dict(voxel_um=9.362, segments=[thin, vertical[1]])))
+    assert list(load_segments(listed)) == [vertical[1]["name"]]
+
+
+def test_a_strip_covered_by_exactly_the_share_asked_for_is_taken():
+    labels = np.zeros((46, 30), int)
+    labels[:22, 10:17], labels[24:, 10:17] = 1, 2  # 7 columns, for strips 10 wide: 70%
+    found = facing(labels, 0.1, 1.0, 1.0)
+    assert (1, 2, "below") in found and (2, 1, "above") in found
+    assert strip_places(labels, 0.1, 1.0, 1.0) == found
+    assert not strip_places(labels, 0.1, 1.0, 1.0, (0.99, 0.9))
+    # several shares: the first that fits decides
+    labels[:22, 5:25] = 1
+    labels[24:, 5:25] = 2
+    assert strip_places(labels, 0.1, 1.0, 1.0, (0.99, 0.9)) == facing(labels, 0.1, 1.0, 1.0, 0.99)
+
+
+def test_a_place_can_be_given_as_a_row_and_column_of_the_mesh():
+    valid = np.ones((90, 160), bool)
+    valid[45:] = False
+    seg = SimpleNamespace(name="mine", valid=valid, per_node=10.0)
+    assert pixel_of(seg, "below", 44, 80) == (445, 805) and pixel_of(seg, "right", 44, 80) == (805, 445)
+    for row, col, why in ((45, 80, "hole"), (90, 80, "outside"), (-1, 80, "outside")):
+        with pytest.raises(SystemExit, match=why):
+            pixel_of(seg, "below", row, col)
+
+
+def test_match_wants_one_way_of_saying_where_the_gap_is(tmp_path):
+    for place in ([], ["--edge", "5"], ["--node", "1", "2", "--edge", "5", "--centre", "5"]):
+        with pytest.raises(SystemExit, match="say where the gap is"):
+            main(["match", "list.json", "--source", "a", "--side", "below", "--gap", "1", *place])
+
+
+def test_the_node_gives_the_same_answer_as_the_pixels(vertical, tmp_path, capsys):
+    listed = tmp_path / "list.json"
+    listed.write_text(json.dumps(dict(voxel_um=9.362, segments=vertical)))
+    run = ["match", str(listed), "--source", vertical[0]["name"], "--side", "below", "--gap", "1", "--include-source"]
+    main([*run, "--node", "44", "80"])
+    by_node = capsys.readouterr()
+    main([*run, "--edge", "445", "--centre", "805"])
+    by_pixel = capsys.readouterr()
+    assert by_node.out == by_pixel.out and "--edge 445 --centre 805" in by_node.err
+    assert "fiberjoin: " in by_pixel.err
+
+
+def test_the_sentence_says_match_only_for_a_match():
+    r = dict(order=["b", "a"], verdict="match", confidence=0.93, same_place=[], none_of_these=0.02, extension="followed")
+    assert in_words(r, "a").startswith("Match") and "far side" in in_words(r, "b")
+    for change in (dict(verdict="unsure", confidence=0.5), dict(verdict="unsure", none_of_these=0.6), dict(confidence=None, verdict="unsure")):
+        text = in_words({**r, **change}, "a")
+        assert text.startswith("Unsure") and "Nothing is linked" in text
+    assert in_words(dict(order=[]), "a").startswith("No listed segment")
+
+
+def test_a_hole_at_the_cut_is_told_from_a_cut():
+    labels = np.zeros((40, 40), int)
+    labels[:18], labels[22:] = 1, 2
+    whole, torn = np.ones((40, 40), bool), labels > 0
+    for turn in (lambda v: v, lambda v: v.T):
+        assert hole_between(turn(torn), turn(labels), 1, 2, 8) and hole_between(turn(torn), turn(labels), 2, 1, 8)
+        assert not hole_between(turn(whole), turn(labels), 1, 2, 8)
+    assert not hole_between(torn, labels, 1, 2, 2)  # too far apart to be a pair
+
+
+def test_a_wrong_path_or_a_broken_list_is_said_plainly(tmp_path):
+    listed = tmp_path / "list.json"
+    run = ["match", str(listed), "--source", "a", "--side", "below", "--gap", "1", "--node", "1", "1"]
+    with pytest.raises(SystemExit, match="fiberjoin: "):
+        main(run)
+    listed.write_text("{")
+    with pytest.raises(SystemExit, match="not valid JSON"):
+        main(run)
+    listed.write_text(json.dumps(dict(voxel_um=9.362, ct="no/such/scan/0", segments=[dict(name="a", mesh=str(tmp_path / "none"))])))
+    with pytest.raises(SystemExit, match="a: not found"):
+        main(run)

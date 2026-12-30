@@ -8,7 +8,7 @@ import numpy as np
 
 from .core import (MIN_CONFIDENCE, SAME_UM, TOUCH_UM, WEAK_FIBRES, WEIGHTS, WEIGHTS_TWO, Params, above_chance, chance_scales, chance_scores, combine,
                    compare, compare_scales, describe, describe_scales, rank, self_strength)
-from .extend import extend
+from .extend import ROWS, extend
 from .segment import View
 
 MIN_COVER = 0.8
@@ -18,14 +18,15 @@ def _cover(a):
     return float((a[a.shape[0] // 2] > 0).mean())
 
 
-def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_mm=3.0, exclude=None, ct=None, ref=None, measure_from=None):
+def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_mm=3.0, exclude=None, ct=None, ref=None, measure_from=None,
+          least_rows=ROWS):
     """edge: last source pixel before the gap, along the side's axis. centre: position along the edge.
 
     Where the far side lies is guessed by extending the source mesh in a straight line, so only the source
     and the candidates' own meshes are used. exclude(name) can drop candidates. measure_from: points; the distance of every candidate from them is reported.
 
     With ct, the scan the meshes were traced on, the source sheet is also followed through the gap, and the fibre
-    match is weighed against how far each candidate lies from where that ends.
+    match is weighed against how far each candidate lies from where that ends. least_rows: see extend().
 
     A mesh that goes round the scroll more than once competes with each of its turns. The turn that the source lies on
     keeps the mesh's name. ref: see Segment.turns; two opposite tests of one gap should share it.
@@ -96,7 +97,7 @@ def match(source, edge, centre, side, gap_mm, candidates, p=Params(), max_dist_m
         strength = above_chance(list(scores.values()), chance)
         if p.second:
             strength = (strength + above_chance(list(scores_two.values()), chance_two)) / 2
-        _weigh(out, detail, list(scores), strength, source, edge, centre, side, gap_mm, candidates, ct, p)
+        _weigh(out, detail, list(scores), strength, source, edge, centre, side, gap_mm, candidates, ct, p, least_rows)
     if measure_from is not None:
         segs = {c.name: c for c in candidates}
         for c in out["candidates"]:
@@ -155,11 +156,11 @@ def _own_strength(source, edge, centre, side, gap_mm, p):
     return None if strip is None else self_strength(strip, h, gap, px, weights, p)
 
 
-def _weigh(out, detail, names, strength, source, edge, centre, side, gap_mm, candidates, ct, p):
+def _weigh(out, detail, names, strength, source, edge, centre, side, gap_mm, candidates, ct, p, least_rows=ROWS):
     """Replace the fibre-only answer in `out` by the one that also follows the scan."""
     out.update(verdict="unsure", confidence=None, none_of_these=None, same_place=[], extension=None)
     try:
-        followed, plate = extend(source, edge, centre, side, gap_mm, p.width, ct)
+        followed, plate = extend(source, edge, centre, side, gap_mm, p.width, ct, least_rows)
     except ValueError as e:
         out["extension"] = str(e)
         return

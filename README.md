@@ -11,7 +11,44 @@ Two commands:
 - `fiberjoin match`: which wrap continues this one across a gap or a tear?
 - `fiberjoin pieces`: a sheet-switch checker such as [OneSheet](https://github.com/praysimanjuntak/onesheet) cut this trace; which pieces still belong together?
 
-Status: 0.7.0, a research prototype. It has a known [fault in measuring distance beside a hole or an edge](#known-fault-distances-beside-a-hole-or-an-edge). If you joined pieces with 0.6.0 or earlier, run them again: `pieces` now makes [fewer wrong joins where two sheets touch](#070-where-two-sheets-touch). It still makes some, there and [at gaps](#known-weakness-of-pieces-gaps-between-the-pieces).
+A third one, `fiberjoin patches`, takes separate patches that never were one trace. It is [experimental and missed its test](#experimental-separate-patches).
+
+Status: 0.8.0, a research prototype. New: `pieces` finds more right joins between [small pieces of one trace](#080-small-pieces-of-one-trace), and a [fault in measuring distance](#known-fault-distances-beside-a-hole-or-an-edge) is corrected. `pieces` no longer stops with `KeyError: 'renderer'` or `'segments'` where Python starts its workers as new processes, as on macOS, Windows, and Linux from Python 3.14 ([issue 1](https://github.com/rotem4997/fiberjoin/issues/1); thanks to kmbrgandhi for the report and the diagnosis). That was tested on Linux with each way of starting workers, not on macOS or Windows themselves. Nothing changes for large pieces. It joins papyrus that is already traced and opens none that is new. **Before you choose it: where your pieces touch each other, simply joining what touches links more of them** ([measured on OneSheet's pieces](#onesheets-pieces-in-phercparis4-against-joining-what-touches)); fiberjoin is for the gaps, and there it leaves most pairs open. If you joined pieces with 0.6.0 or earlier, run them again: there were more [wrong joins where two sheets touch](#070-where-two-sheets-touch). It still makes some, there and [at gaps](#known-weakness-of-pieces-gaps-between-the-pieces).
+
+## Which command for your gap?
+
+| what you have | command | what it needs |
+|---|---|---|
+| one trace with a tear in it: do both sides lie on one sheet? | `match ... --include-source` | an edge at least 24 mm wide with 3 mm of papyrus behind it, on both sides, and the neighbouring wraps |
+| a trace that ends at a tear: which other trace goes on? | `match`, without `--include-source` | the same |
+| pieces that a checker such as OneSheet cut from one trace | `pieces` | the trace as it was before the cut, **with mesh across the cut**, and the neighbouring wraps |
+| separate patches, never one trace | `patches`, [experimental](#experimental-separate-patches) | about 6 mm or more of facing edge; most answers are "can't tell" |
+
+If the pieces touch, you probably don't need this tool: [join what touches](#onesheets-pieces-in-phercparis4-against-joining-what-touches).
+
+**Known limit: a hole in the mesh stops `pieces`.** Where the trace has no mesh at the tear itself, `pieces` usually can't test it ([8 of 8 places tried](#known-limit-a-hole-at-the-cut)), and it says so on the screen. That is not repaired in this version.
+
+**Your own meshes.** Write a list like this, next to your folders, and give the place as a row and column of the mesh, the last good node before the gap:
+
+    {"voxel_um": 9.362, "level": 1, "cache": "~/.cache/fiberjoin",
+     "ct": "s3://vesuvius-challenge-open-data/PHerc0139/volumes/20250728140407-9.362um-1.2m-113keV-masked.zarr/0", "ct_scale": 1,
+     "segments": [{"name": "mine", "mesh": "mine.tifxyz"}, {"name": "next", "mesh": "next.tifxyz"}, {"name": "previous", "mesh": "previous.tifxyz"}]}
+
+    fiberjoin match list.json --source mine --side below --node 72 75 --gap 1 --include-source
+
+- The scan must be the one the meshes were traced on, and `voxel_um` its voxel size. List at least three other wraps: with fewer than four candidates the largest strips are not used.
+- `--gap` is the width of the tear in mm. A mesh step is usually 20 voxels, here 0.19 mm.
+- A mesh without a surface volume is fine: its strips are read from the scan and kept in the folder `surfaces`.
+
+**Reading the answer.** `match` prints a table for programs and one sentence for you.
+
+| it says | it means | what to do |
+|---|---|---|
+| `match` | the listed sheet goes on there, confidence 0.80 or more | look at it in the scan, then use the link |
+| `unsure`, "comes first" | a ranking, not an answer | a hint where to look |
+| `unsure`, "none of the listed" | the true sheet is probably not in your list | add wraps, or `--include-source` if both sides are one mesh |
+
+`unsure` is the usual answer: at the [gaps we tried](#gaps-never-used-before) it said `match` in 12%.
 
 ## Try it on a gap in a trace
 
@@ -53,6 +90,95 @@ Newer tools build on fiberjoin and report better results on some of this. These 
 - New in 0.3.0: the largest strip that can be measured is used, up to 48 x 5 mm. The weights and the limit for "match" are those of 0.2.0.
 - A fourth scroll, PHerc0009B, was tried after that with nothing changed: 45 tears, 21 measured. Both together were right in 17, following the scan alone in 18, and fibres alone in only 6. "match" was right 3 of 3 times. So the fibres did not help there.
 
+### 0.8.0: small pieces of one trace
+
+0.7.0 checks a join by following the scan from before the cut to beyond it. That needs about 1 mm of mesh behind the cut, and where a piece had less, "cannot be asked" was counted as a no. So right joins between small pieces were lost. Now the scan is followed from as many rows of mesh as there are, at least 8. If even those are missing, there is no join, and the report says why.
+
+This is for lists with `"follow_um": 48, "patches": true`. With these a link must also stay within 35 um of the trace, not 45. Without them only the check from before the cut works with fewer rows; the comparison at the cut is as in 0.7.0.
+
+The test: 300 patches from four scrolls, about 4.6 mm wide, each cut in two. Each was tried twice: with its own other half, and with a piece of a neighbouring sheet in its place and the true sheet taken off the list. The places, the rule and the limits were fixed before the run, neither version had seen the places, and it was run once. `join` and `likely` together:
+
+| | right pairs | 0.7.0 | **0.8.0** | wrong pairs | 0.7.0 | **0.8.0** |
+|---|---|---|---|---|---|---|
+| PHerc0139 | 77 | 18 | **44** | 77 | 0 | **0** |
+| PHerc0172 | 107 | 13 | **32** | 107 | 0 | **1** |
+| PHerc1667 | 30 | 5 | **9** | 30 | 0 | **0** |
+| PHercParis4 | 86 | 24 | **71** | 86 | 0 | **0** |
+| all | 300 | 60 | **156** | 300 | 0 | **1** |
+| `join` alone | 300 | 51 | **124** | 300 | 0 | **0** |
+| the next sheet touches at the cut (part of the above) | 152 | 22 | **54** | 152 | 0 | **1** |
+
+The gain is 32 points (95%: 26 to 38): 106 right links are new and 10 are lost. It comes from the narrow pieces, where 0.7.0 could not ask:
+
+| mesh behind the cut | right pairs | 0.7.0 | **0.8.0** |
+|---|---|---|---|
+| about 2.3 mm on both sides | 101 | 45 | **49** |
+| about 1 mm on one side | 101 | 11 | **52** |
+| about 1 mm on both sides | 98 | 4 | **55** |
+
+All of it is due to the check that follows the scan. The [corrected distance](#known-fault-distances-beside-a-hole-or-an-edge) by itself, run on the 132 pairs where the two versions differ, changed 3 answers and neither gained nor lost a link.
+
+What this does not show:
+
+- **Large pieces gain nothing.** Whole wraps with the default options, 100 right and 100 wrong pairs from PHerc0172 (89) and PHerc1667 (11): right 42 before and 44 now, wrong 1 before and 1 now, the same pair.
+- **The cuts were made by us, in smooth released traces.** They are not natural tears, and between patches that were traced separately it did [much worse](#experimental-separate-patches).
+- In this test the trace itself still ran across the cut, as a trace cut by OneSheet does. Where its mesh is missing there, `pieces` [usually gives no answer](#pieces-of-a-cut-trace).
+- About half of the right pairs are still not joined.
+- One wrong link in 300 allows a true rate of up to about 1.8%, and one in 152 where sheets touch up to about 3.6%. That one is a `likely`, in PHerc0172, with 1 mm of mesh on both sides and the sheets touching. PHercParis4 had no touching places in the test. Of the 300 wrong pairs 291 could be compared, of the right ones 292.
+- "Right" is the released trace or checked patch. In PHerc0139 and PHercParis4 a second unrolling had to agree. In 9 of the wrong pairs, over both groups, the second piece lies on a wrap that we otherwise keep out of development.
+- Several versions of this change were tried, and the limit of 35 um was chosen, on other places before the test.
+- The tables further down are those of the versions named there. They were not run again with 0.8.0, except as said [below](#known-fault-distances-beside-a-hole-or-an-edge).
+
+[Rule, places and all answers](results/0.8.0/).
+
+### OneSheet's pieces in PHercParis4, against joining what touches
+
+Pieces that somebody else cut, in slices not used while 0.8.0 was being changed (8 of the 300 places of the test above lie in them): [OneSheet](https://github.com/praysimanjuntak/onesheet) 0.19.0, slices 8,000 to 9,000, 887 traces with 1,402 pairs of pieces up to 1.55 mm apart, run once with `"follow_um": 48, "patches": true`. **It missed the mark set before the run:** a link on at least 20% of the pairs that do not touch. It linked 131 of 733, 17.9%, and only 48 of those by `join`.
+
+| pairs | all | `join` | `likely` | linked |
+|---|---|---|---|---|
+| touching | 669 | 274 | 172 | 446 (67%) |
+| gap up to 0.45 mm | 207 | 29 | 45 | 74 (36%) |
+| gap of 0.45 to 1.55 mm | 526 | 19 | 38 | 57 (11%) |
+| not touching, together | 733 | 48 | 83 | **131 (17.9%)** |
+
+Beside the simplest rule there is, joining every pair that touches, judged by the winding numbers of [sheetwalk](https://github.com/musicowololo-source/sheetwalk):
+
+| | links | one sheet | different sheets | no clear number |
+|---|---|---|---|---|
+| **join what touches** | 669 | **622** | 35 | 12 |
+| fiberjoin, `join` and `likely` | 577 | 536 | 24 | 17 |
+| of these, pieces that touch | 446 | 422 | 15 | 9 |
+| of these, pieces that do not touch | 131 | 114 | 9 | 8 |
+| fiberjoin, `join` alone | 322 | 299 | 17 | 6 |
+
+- **For pieces that touch, the simple rule is the better choice.** It links more right pairs, with a similar share on different sheets: 5.3% against 4.3%, of the links with a clear number.
+- What fiberjoin adds is the 131 links across gaps, which that rule cannot make. By sheetwalk 9 of the 123 with a clear number are wrong.
+- Not all 733 pairs lie on one sheet: by sheetwalk 423 do, 271 do not, and 39 have no clear number.
+- sheetwalk's numbers are an automatic count, not people's, and some of its settings were chosen on part of these slices. AndreasHad04's unrolling covers about a quarter of the pairs and contradicts sheetwalk on 46 of the 397 that both decide.
+- 285 pairs could not be tested. One trace stopped the program, because a listed neighbour was too thin to measure. Such a neighbour is now left out and named, also in the report; 0.7.0 stops there too.
+- 65 taller traces were left out, and with them most larger pieces, so this says nothing about area.
+
+### Experimental: separate patches
+
+`fiberjoin patches FOLDER --ct SCAN --voxel-um UM --out answers` takes a folder of patches as VC3D writes them, finds the edges that face each other, and says for each pair `same sheet`, `other sheet` or `can't tell`, with a picture. [How to use it](PATCHES.md).
+
+**It missed the mark we had set for it.** On natural gaps between separate patches it linked 16 of 110 right pairs (7 of them firmly) and none of 400 wrong ones, of which 140 could be compared. The mark was 33 of 110.
+
+| right pairs, by gap | pairs | linked | of these `same sheet` |
+|---|---|---|---|
+| over 0.2 mm, all | 110 | 16 | 7 |
+| 0.2 to 0.45 mm | 57 | 8 | |
+| 0.45 to 1 mm | 40 | 8 | |
+| over 1 mm | 13 | 0 | |
+| touching, up to 0.2 mm | 100 | 14 | 8 |
+
+- The other links are `likely`. The command prints those as `can't tell`, with the reason, so expect about 7 answers in 100 right pairs, not 16.
+- 53 of the 110 could not be compared at all, most often because the shared edge is too short: the narrowest strip is 2 mm wide. **A link is rare below about 6 mm of facing edge.** Right pairs linked, by the length of that edge: up to 2 mm 1 of 36, 2 to 4 mm 4 of 24, 4 to 6 mm 3 of 31, over 6 mm 8 of 19.
+- It said `other sheet` for 2 of the 110 right pairs.
+- One scroll, PHerc0139, the scan of 9.362 um. The patches are ROSSAAT's [traced papyrus sheets](https://huggingface.co/datasets/ROSSAAT/herculaneum-traced-sheets) (CC BY-NC 4.0). "Right" means that two unrollings by others, AndreasHad04's and [sheetwalk](https://github.com/musicowololo-source/sheetwalk), agree. Both can be wrong.
+- Most separate patches on one sheet simply touch. Joining every pair up to 0.2 mm apart gives most of the gain in area without fibres, and other tools do that.
+
 ### 0.7.0: where two sheets touch
 
 Most wrong joins of 0.6.0 that we found are of one kind: the next sheet touches the traced one at the cut. The cut is often only 0.2 mm wide, so whichever sheet the scan is followed along, it arrives on the trace. `pieces` now follows the scan once more, from 0.3, 0.5 and 0.8 mm before the cut to as far beyond it, where the sheets have parted again, with the widest strips that fit.
@@ -82,7 +208,7 @@ The test used new places in four scrolls (PHerc0009B, PHerc0139, PHerc0172, PHer
 
 ### Known fault: distances beside a hole or an edge
 
-Found after the release of 0.7.0, and still in it. The distance from a point to a traced surface can be wrong where the nearest node of the mesh lies beside a hole or at the edge: the direction of the surface was worked out there from neighbours that do not exist. In the example that showed it, 65 to 90 um was reported where the true distance was 1 um. `match` and `pieces` use this distance, always as the middle value over a strip, so most answers do not feel it.
+Fixed in 0.8.0. Up to 0.7.0 the distance from a point to a traced surface can be wrong where the nearest node of the mesh lies beside a hole or at the edge: the direction of the surface was worked out there from neighbours that do not exist. In the example that showed it, 65 to 90 um was reported where the true distance was 1 um. `match` and `pieces` use this distance, always as the middle value over a strip, so most answers do not feel it.
 
 What was run again, 0.7.0 as it is against 0.7.0 with only this distance corrected:
 
@@ -96,7 +222,7 @@ What was run again, 0.7.0 as it is against 0.7.0 with only this distance correct
 - Your own answers can change where a piece has a hole or an edge close to the cut. On those 191 cuts 0.7.0 gives a weaker answer at three places and a stronger one nowhere. The separate unrolling puts all three on one sheet, so there the correction costs right links.
 - The rerun of the PHerc1667 tears was stopped part way and is not counted. The hidden gaps there and in PHerc0139 were not rerun.
 - Of the [places from sheetwalk](#at-natural-changes-of-sheet-it-joins-too-often) only the 28 pairs that 0.7.0 had turned down by this distance were looked at again. One wrong pair (w031) then passes: 43 um instead of 46, where the limit is 45. So 0.7.0's wrong links there would be 17 of 218 instead of 16. The pairs it had not turned down were not run again.
-- Nothing else on this page was run again. That includes [PHercParis4](#phercparis4), where small patches have many edges, so the fault may matter most there; the OneSheet trace in 54 pieces and the other cut traces; the comparison with windcon; and the wrong cuts of 0.5.0 and 0.6.0.
+- Nothing else on this page was run again with only this corrected. That includes [PHercParis4](#phercparis4), where small patches have many edges, so the fault may matter most there; the OneSheet trace in 54 pieces and the other cut traces; the comparison with windcon; and the wrong cuts of 0.5.0 and 0.6.0.
 - The 191 cuts were worked out with the tool's own functions in a script, not through the command. The joins of 0.5.0 there do not change.
 - The table of tears is 0.3.0's. 0.7.0 gives slightly different counts for PHerc0139 with or without the correction: fibres only 28, follow the scan 30, both 40 of 66, where the table says 27, 31 and 41. "match" is right 13 of 13 times in both.
 
@@ -369,8 +495,6 @@ From a clone of this repository:
 
     pip install ".[compressed]"
 
-Known fault: `pieces` stops with `KeyError: 'renderer'` where Python starts its workers as new processes, as on macOS, Windows, and Linux from Python 3.14 ([issue 1](https://github.com/rotem4997/fiberjoin/issues/1)). `match` is not affected. The fix comes with the next version.
-
 ## Use
 
 List the segments in a JSON file. Paths can be local, https or `s3://vesuvius-challenge-open-data/...`. `examples/` holds three ready lists.
@@ -379,15 +503,16 @@ List the segments in a JSON file. Paths can be local, https or `s3://vesuvius-ch
      "ct": "path/to/volume.zarr/0", "ct_scale": 1,
      "segments": [{"name": "w048", "mesh": "path/to/x.tifxyz", "volume": "path/to/surface-volume.zarr"}]}
 
-`voxel_um` is the size at level 0; use the level that gives 16-19 um pixels. `ct` is one level of the scan the meshes were traced on, with voxels of 8-10 um, and `ct_scale` turns mesh coordinates into its voxels (0.25 for level 2). Without `ct` only the fibres are used. `layer_step` averages layers that are thinner than about 9 um (4 for the PHerc1667 list). The cache keeps what it downloads (several GB for a full benchmark).
+`voxel_um` is the size at level 0; use the level that gives 16-19 um pixels. `ct` is one level of the scan the meshes were traced on, with voxels of 8-10 um, and `ct_scale` turns mesh coordinates into its voxels (0.25 for level 2). Without `ct` only the fibres are used. `layer_step` averages layers that are thinner than about 9 um (4 for the PHerc1667 list). The cache keeps what it downloads (several GB for a full benchmark). Since 0.8.0 `pieces` also keeps the parts of the scan it has read there, several GB for a big trace; delete the folder when you are done.
 
     fiberjoin match examples/PHerc0139.json --source w048 --side right --edge 2439 --centre 667 --gap 2 \
         --include-source --points links.json
 
 - `--side`: where the gap lies, seen from the source segment (`below`, `above`, `left`, `right`).
+- `--node ROW COL`: the place as a row and column of the source mesh, the last good node before the gap. It replaces `--edge` and `--centre`.
 - `--edge`: the last good row (above/below) or column (left/right), in pixels of the chosen level.
 - `--centre`: the position along that edge. The strip compared is 48 mm wide and 5 mm deep, or 48 x 3, or 24 x 3: the largest that can be measured there. `--small` always takes 24 x 3.
-- `--include-source`: lets the segment compete with itself, as in this hidden-gap example or at a tear inside one trace. Leave it out where the trace ends at the gap.
+- `--include-source`: lets the segment compete with itself. Give it when the tear is inside one trace: the right answer is then the trace's own far side, and without this option it is not among the candidates. In the one case we tried, a made tear in PHerc0139, the answer was `unsure`, "none of the listed" (0.64), without it, and with it `match` on the right sheet, confidence 0.96. That is one example, not a success rate. Leave it out where the trace ends at the gap.
 
 It prints the ranked candidates, `confidence`, `none_of_these` (the chance that the true sheet is not in the list), `same_place` (traces that coincide with the winner there) and a verdict, `match` or `unsure`. `--points` writes confident links as same-winding point pairs in VC3D's point collection JSON. Coordinates are those of the mesh; use `--scale` to change frame.
 
@@ -395,7 +520,7 @@ It prints the ranked candidates, `confidence`, `none_of_these` (the chance that 
 
 A mesh that goes round the scroll more than once, as in PHercParis4, competes turn by turn: `w038-045@2` is one turn of it, and the turn the source lies on keeps the plain name. A segment listed without `volume` gets its strips from the scan (`ct`) when they are needed; they are kept in the folder `surfaces` names.
 
-`"follow_um"` sets the grid on which the sheet is followed through the scan. The default is 20 voxels; 48 was tested only on PHercParis4 and is slower. `"patches": true` is for a list of patches that may overlap, instead of one trace per wrap: many patches on one sheet are then normal, and a join is refused only if a patch lies on the trace on one side of the cut and near it, but off it, on the other.
+`"follow_um"` sets the grid on which the sheet is followed through the scan. The default is 20 voxels; 48 is for small pieces, and is slower. `"patches": true` is for a list of patches that may overlap, instead of one trace per wrap: many patches on one sheet are then normal, and a join is refused only if a patch lies on the trace on one side of the cut and near it, but off it, on the other. Use both together [for small pieces](#080-small-pieces-of-one-trace) a few mm wide; for whole wraps leave them out.
 
 ### Pieces of a cut trace
 
@@ -403,15 +528,19 @@ A mesh that goes round the scroll more than once, as in PHercParis4, competes tu
 
 `segments.json` lists the neighbouring wraps and the scan, as above, with the scan at level 0. The trace must be the mesh before it was cut. If it has no surface volume, one is built from the scan in `--work` and kept for the next run. Each pair of pieces gets one answer:
 
-- `join`: both sides agree at one width and no confident test disagrees, or the scan leads straight from each piece to the other with no other wrap near. Never where the listed wraps lie on each other or the scan leads 50 um or more from the trace, or 45 um when it is followed from further back. Only these go into `--points`, if they also hold in the repeats.
+- `join`: both sides agree at one width and no confident test disagrees, or the scan leads straight from each piece to the other with no other wrap near. Never where the listed wraps lie on each other or the scan leads 50 um or more from the trace, or 45 um when it is followed from further back (35 um with `"patches": true`). Only these go into `--points`, if they also hold in the repeats.
 - `likely`: not so, but the evidence of two opposite tests, averaged, points to the trace itself. Or the other tests left the pair open, but the scan stays on the trace from well before the cut to well beyond it. Less certain; written only if you ask, to its own file, with `--likely likely.json`.
 - `unstable`: a `join` or `likely` that did not hold when the strips were moved by a pixel or two. Written nowhere but in the report, with what each repeat said.
 - `unsure`, `other sheet` (a confident test led to another wrap) or `conflict` (both).
 - `not testable`: too little surface.
 
-`pieces` needs mesh that still runs across the cut. Where the trace itself has a hole there, it usually gives no answer: with 0.75 mm of mesh missing, 8 of 8 places we tried came out `not testable`, while all 8 could be tested with the mesh whole (PHerc0139, default options). For a tear inside one trace use `match` with `--include-source`; it needs an edge at least 24 mm wide and 3 mm deep.
+A listed neighbour with too little surface to compare is left out, with a message, and named under `left_out` in the report. The other answers then rest on the neighbours that remain, so replace it if it could be the true sheet.
 
 The ends of each point pair lie inside the pieces, because the fitter often fails to attach points on a rim.
+
+#### Known limit: a hole at the cut
+
+`pieces` needs mesh that still runs across the cut. Where the trace itself has a hole there, it usually gives no answer: with 0.75 mm of mesh missing, 8 of 8 places we tried came out `not testable`, while all 8 could be tested with the mesh whole (PHerc0139, default options, the same in 0.7.0 and 0.8.0). For a tear inside one trace use `match` with `--include-source`; it needs an edge at least 24 mm wide and 3 mm deep.
 
 ### Reproduce
 
@@ -442,6 +571,6 @@ The surface extension is Papyrus Profile Transport by r-echeverri, with a thin-p
 
 `pieces` grew out of feedback from praysimanjuntak, author of OneSheet, who sent a cut trace to try. [windcon](https://github.com/praysimanjuntak/windcon), by the same author, also makes same-winding points for the spiral fitter, by following sheets through slices of the scan. It needs no existing patches; fiberjoin starts from patches that already exist and compares their fibres. The two complement each other: see the [side-by-side comparison](results/windcon/README.md).
 
-Data: Vesuvius Challenge open data. The code was written with Claude.
+Data: Vesuvius Challenge open data. The separate patches of the experimental test are from "Traced papyrus sheets in 25 Herculaneum scrolls (herculaneum-traced-sheets)" by ROSSAAT, made from scans by ScrollPrize / Vesuvius Challenge, CC BY-NC 4.0. The code was written with Claude.
 
 MIT licence.

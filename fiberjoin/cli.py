@@ -13,7 +13,7 @@ from .core import MIN_CONFIDENCE, SAME_UM, WEIGHTS, WEIGHTS_TWO, Params, combine
 from .extend import CT
 from .match import match, match_largest, point_collections
 from .pieces import RenderedSegment, point_file, rejoin
-from .segment import SIDES, Segment, View
+from .segment import SIDES, Segment, TooThin, View
 
 
 def load_ct(path):
@@ -26,7 +26,8 @@ def load_ct(path):
     return ct
 
 
-def load_segments(path, only=None):
+def load_segments(path, only=None, left_out=None):
+    """The listed segments by name. One with too little surface to use is left out, with a message; left_out collects those."""
     cfg = json.loads(Path(path).read_text())
     cache = cfg.get("cache") and os.path.expanduser(cfg["cache"])
     level, folder = cfg.get("level", 1), os.path.expanduser(cfg.get("surfaces", "surfaces"))
@@ -34,10 +35,21 @@ def load_segments(path, only=None):
     for s in cfg["segments"]:
         if only is not None and s["name"] not in only:
             continue
-        if "volume" in s:
-            out[s["name"]] = Segment(s["name"], s["mesh"], s["volume"], cfg["voxel_um"], level, cache, cfg.get("layer_step", 1))
-        elif cfg.get("ct"):
-            out[s["name"]] = RenderedSegment(s["name"], s["mesh"], cfg["voxel_um"], level, cfg["ct"], cfg.get("ct_scale", 1.0), cache, folder)
+        try:
+            if "volume" in s:
+                out[s["name"]] = Segment(s["name"], s["mesh"], s["volume"], cfg["voxel_um"], level, cache, cfg.get("layer_step", 1))
+                continue
+            if cfg.get("ct"):
+                out[s["name"]] = RenderedSegment(s["name"], s["mesh"], cfg["voxel_um"], level, cfg["ct"], cfg.get("ct_scale", 1.0), cache, folder)
+                continue
+        except FileNotFoundError as e:
+            sys.exit(f"fiberjoin: {s['name']}: not found: {e}")
+        except TooThin:
+            print(f"fiberjoin: {s['name']} is left out: too little surface to compare", file=sys.stderr)
+            if left_out is not None:
+                left_out.append(s["name"])
+        except ValueError as e:
+            sys.exit(f"fiberjoin: {s['name']}: {e}")
         else:
             sys.exit(f"fiberjoin: {s['name']} has no surface volume, and the list names no scan (ct) to build it from")
     return out
@@ -162,7 +174,7 @@ def _hidden_gaps(args):
 
 def benchmark(args):
     _SEGS.clear()
-    _SEGS.update(load_segments(args.segments))  # forked workers share it
+    _SEGS.update(load_segments(args.segments))  # the workers have them too, or load them in _init
     if args.places:
         places = json.loads(Path(args.places).read_text())
         run, jobs = _tear, [(t, args.small) for t in sorted(places, key=lambda t: (t["source"], t["centre"], t["edge"]))]
@@ -198,18 +210,54 @@ def benchmark(args):
         Path(args.out).write_text(json.dumps({"summary": table, "trials": rows, "unlisted": unlisted}, indent=1))
 
 
+def pixel_of(seg, side, row, col):
+    """Edge and centre in pixels, from a row and column of the mesh."""
+    if not (0 <= row < seg.valid.shape[0] and 0 <= col < seg.valid.shape[1]):
+        sys.exit(f"fiberjoin: {seg.name} has {seg.valid.shape[0]} rows and {seg.valid.shape[1]} columns; --node {row} {col} is outside")
+    if not seg.valid[row, col]:
+        sys.exit(f"fiberjoin: the mesh of {seg.name} has a hole at --node {row} {col}. Give the last row or column that still has papyrus")
+    r, c = (int((k + 0.5) * seg.per_node) for k in (row, col))
+    return (r, c) if side in ("below", "above") else (c, r)
+
+
+def in_words(r, source):
+    """What the answer means, in one or two sentences."""
+    if not r["order"]:
+        return "No listed segment could be compared here. See 'skipped' for the reason of each."
+    first = r["order"][0]
+    if r.get("confidence") is None:
+        why = f" ({r['extension']})" if r.get("extension") else ""
+        return f"Unsure: the scan could not be followed over the gap{why}, so only the fibres were compared. Nothing is linked."
+    if r["verdict"] == "match":
+        name = "the source's own far side" if first == source else first
+        also = f" {', '.join(r['same_place'])} lies in the same place." if r["same_place"] else ""
+        return f"Match: the sheet goes on in {name} (confidence {r['confidence']:.2f}).{also} Look at it in the scan before you rely on it."
+    none = r["none_of_these"]
+    if none > 0.5:
+        return f"Unsure: probably none of the listed segments goes on here ({none:.2f}). The true sheet may be missing from the list. Nothing is linked."
+    return f"Unsure: {first} comes first, with confidence {r['confidence']:.2f}, and 'match' needs 0.80. Take it as a hint only. Nothing is linked."
+
+
 def run_match(args):
+    if (args.node is None) == (args.edge is None or args.centre is None):
+        sys.exit("fiberjoin: say where the gap is, with --node ROW COL (of the mesh) or with --edge and --centre (in pixels)")
     segs = load_segments(args.segments)
     if args.source not in segs:
-        sys.exit(f"{args.source} is not in {args.segments}")
+        sys.exit(f"fiberjoin: {args.source} is not in {args.segments}. It lists: {', '.join(segs)}")
+    if args.node:
+        args.edge, args.centre = pixel_of(segs[args.source], args.side, *args.node)
+        print(f"fiberjoin: --node {args.node[0]} {args.node[1]} is --edge {args.edge} --centre {args.centre}", file=sys.stderr)
     rest = list(segs.values())  # the source's other turns compete too, if it has any
     try:
         find = match if args.small else match_largest
         r = find(segs[args.source], args.edge, args.centre, args.side, args.gap[0], rest, Params(second=args.second_reading),
                  ct=load_ct(args.segments), exclude=None if args.include_source else lambda n: n == args.source)
     except ValueError as e:
-        sys.exit(f"fiberjoin: {e}")
+        seg = segs[args.source]
+        hint = f". The narrowest strip is 24 mm wide and 3 mm deep. Pixels run to {seg.shape[1]} rows and {seg.shape[2]} columns, {seg.per_node:.0f} to a mesh step" if "source" in str(e) else ""
+        sys.exit(f"fiberjoin: {e}{hint}")
     print(json.dumps({k: v for k, v in r.items() if k != "links"}, indent=1))
+    print("fiberjoin:", in_words(r, args.source), file=sys.stderr)
     if r.get("fibres") == "weak":
         print("weak fibres: this sheet barely recognises itself across such a gap, so the answer rests mostly on following the scan", file=sys.stderr)
     if args.points:
@@ -222,18 +270,30 @@ def run_pieces(args):
     cfg = json.loads(Path(args.segments).read_text())
     if not cfg.get("ct"):
         sys.exit("fiberjoin: the segment list must name the scan (ct)")
-    segs = list(load_segments(args.segments).values())
+    left_out = []
+    segs = list(load_segments(args.segments, left_out=left_out).values())
     cache = cfg.get("cache") and os.path.expanduser(cfg["cache"])
     try:
         report, links = rejoin(args.trace, args.pieces, segs, cfg["voxel_um"], cfg.get("level", 1), cfg["ct"],
                                cfg.get("ct_scale", 1.0), cache, args.work, args.workers, args.volume, cfg.get("follow_um"), cfg.get("patches", False))
     except (ValueError, FileNotFoundError) as e:
         sys.exit(f"fiberjoin: {e}")
+    if left_out:
+        report["left_out"] = left_out  # listed neighbours with too little surface to compare
     for r in report["pairs"]:
         if r["decision"] in links:
             print(r["decision"], *r["pieces"], f"({r['tests_that_match']} tests)")
         elif r["decision"] == "unstable":
             print("unstable", *r["pieces"], f"({r['before_moving']} at first, held in {r['held_when_moved']} repeats)")
+        elif r["decision"] == "not testable":
+            errors = [t["error"] for t in r["tests"] if "error" in t]
+            print("not testable", *r["pieces"], f"({max(set(errors), key=errors.count) if errors else 'no strip fits'})")
+    if report.get("hole_at_cut"):
+        print(f"fiberjoin: no mesh between the pieces in {len(report['hole_at_cut'])} of {len(report['pairs'])} pairs. `pieces` needs the trace as it was before "
+              "it was cut, with mesh across the cut; over a real hole most pairs come out as not testable. For a tear in one trace use `match "
+              "--include-source`, which needs 24 mm of edge", file=sys.stderr)
+    if not report["pairs"]:
+        print("fiberjoin: no two pieces face each other within 1.55 mm along at least 2 mm", file=sys.stderr)
     count = {}
     for r in report["pairs"]:
         count[r["decision"]] = count.get(r["decision"], 0) + 1
@@ -245,6 +305,33 @@ def run_pieces(args):
         Path(args.report).write_text(json.dumps(report, indent=1))
 
 
+def only_given(args):
+    return bool(args.pair or args.pairs)
+
+
+def run_patches(args):
+    from .patches import join_patches
+
+    middle = None
+    if args.middle:
+        middle = [[float(v) for v in line.replace(",", " ").split()] for line in Path(args.middle).read_text().splitlines() if line.strip()]
+        middle.sort()
+    cache = args.cache and os.path.expanduser(args.cache)
+    only = [tuple(q) for q in args.pair or []]
+    if args.pairs:
+        only += [tuple(line.replace(",", " ").split()[:2]) for line in Path(args.pairs).read_text().splitlines() if line.strip()]
+    try:
+        report = join_patches(args.folder, args.ct, args.voxel_um, args.out, args.level, args.ct_scale, cache, middle, args.workers,
+                              only, args.most, not args.no_pictures, args.keep, args.list, args.heights)
+    except (ValueError, FileNotFoundError) as e:
+        sys.exit(f"fiberjoin: {e}")
+    count = {}
+    for r in report["pairs"]:
+        if r["decision"] or only_given(args):
+            count[r["answer"]] = count.get(r["answer"], 0) + 1
+    print(json.dumps({"answers": count, "written to": args.out}))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="fiberjoin", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -252,8 +339,9 @@ def main(argv=None):
     m.add_argument("segments", help="JSON list of segments (see README)")
     m.add_argument("--source", required=True)
     m.add_argument("--side", choices=SIDES, required=True, help="where the gap lies, seen from the source")
-    m.add_argument("--edge", type=int, required=True, help="last good row (above/below) or column (left/right), in pixels")
-    m.add_argument("--centre", type=int, required=True, help="position along the edge, in pixels")
+    m.add_argument("--node", type=int, nargs=2, metavar=("ROW", "COL"), help="the place as a row and column of the source mesh, instead of --edge and --centre: the last good node before the gap")
+    m.add_argument("--edge", type=int, help="last good row (above/below) or column (left/right), in pixels")
+    m.add_argument("--centre", type=int, help="position along the edge, in pixels")
     m.add_argument("--gap", type=float, nargs=1, required=True, metavar="MM")
     m.add_argument("--points", help="write confident links here, as a VC3D point collection")
     m.add_argument("--scale", type=float, default=1.0, help="multiply the point coordinates")
@@ -273,6 +361,24 @@ def main(argv=None):
     c.add_argument("--scale", type=float, default=1.0, help="multiply the point coordinates")
     c.add_argument("--workers", type=int, default=3)
     c.set_defaults(run=run_pieces)
+    s = sub.add_parser("patches", help="experimental: find the patches in a folder that face each other across a gap, and say which are one sheet")
+    s.add_argument("folder", help="folder of separate patches (tifxyz), as VC3D writes them; the more neighbours, the better")
+    s.add_argument("--ct", required=True, help="the scan the patches lie in, at level 0 (zarr v2, uint8; path or http address)")
+    s.add_argument("--voxel-um", type=float, required=True, help="size of one step in the coordinates of the patches, in um")
+    s.add_argument("--out", required=True, help="folder for the answers and pictures")
+    s.add_argument("--list", action="store_true", help="only list the facing pairs, without reading the scan")
+    s.add_argument("--pair", nargs=2, action="append", metavar=("A", "B"), help="test only this pair; can be given more than once")
+    s.add_argument("--pairs", help="text file with two names per line: test only these pairs, one answer for each")
+    s.add_argument("--heights", type=float, nargs=2, metavar=("FROM", "TO"), help="only gaps between these heights (z of the patches)")
+    s.add_argument("--most", type=int, help="test only this many pairs, longest contact first")
+    s.add_argument("--middle", help="text file with the middle of the scroll, a line 'z x y' per height; else judged from the patches")
+    s.add_argument("--ct-scale", type=float, default=1.0, help="multiply patch coordinates by this to get voxels of the scan")
+    s.add_argument("--level", type=int, default=1, help="the strips are read at 2**level steps of the patch coordinates")
+    s.add_argument("--cache", help="folder that keeps the parts of the scan that were read")
+    s.add_argument("--no-pictures", action="store_true")
+    s.add_argument("--keep", action="store_true", help="keep the working files of every pair")
+    s.add_argument("--workers", type=int, default=4)
+    s.set_defaults(run=run_patches)
     b = sub.add_parser("benchmark", help="hide gaps inside known segments and count the right answers")
     b.add_argument("segments")
     b.add_argument("--gap", type=float, nargs="+", default=[2.0, 5.0], metavar="MM")
@@ -285,7 +391,12 @@ def main(argv=None):
     b.add_argument("--out")
     b.set_defaults(run=benchmark)
     args = ap.parse_args(argv)
-    args.run(args)
+    try:
+        args.run(args)
+    except json.JSONDecodeError as e:
+        sys.exit(f"fiberjoin: a list is not valid JSON: {e}")
+    except FileNotFoundError as e:
+        sys.exit(f"fiberjoin: {e}")
 
 
 if __name__ == "__main__":

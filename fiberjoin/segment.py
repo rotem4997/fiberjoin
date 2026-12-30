@@ -68,6 +68,16 @@ def _read(base, name, cache=None):
     return r.content
 
 
+class TooThin(ValueError):
+    """A mesh with too little surface to measure its grid."""
+
+
+def median_step(steps, name):
+    if not len(steps):
+        raise TooThin(f"{name}: too little surface to measure its grid")
+    return float(np.median(steps))
+
+
 class Segment:
     """A mesh with the CT layers around it. Pixels are those of the chosen zarr level."""
 
@@ -96,13 +106,21 @@ class Segment:
         if abs(self.shape[2] / self.xyz.shape[1] - self.per_node) > 0.02 * self.per_node:
             raise ValueError(f"{name}: mesh {self.xyz.shape[:2]} and volume {self.shape[1:]} do not fit together")
         step = np.linalg.norm(np.diff(self.xyz[::7], axis=1), axis=-1)
-        self.spacing = float(np.median(step[self.valid[::7, 1:] & self.valid[::7, :-1]]))  # voxels between nodes
+        self.spacing = median_step(step[self.valid[::7, 1:] & self.valid[::7, :-1]], name)  # voxels between nodes
         # dense meshes are thinned for the search, to about one node per 0.19 mm
         self._thin = max(1, int(190 / (self.spacing * voxel_um)))
         self._nodes = np.argwhere(self.valid[:: self._thin, :: self._thin]) * self._thin
         self._tree = cKDTree(self.xyz[tuple(self._nodes.T)])
         self._chunks = OrderedDict()
         self._wind = self._winding()  # turns around the scroll at each search node, or None for a single wrap
+
+    def __getstate__(self):  # what a worker that starts as a new process gets: the pixels it reads itself
+        return {**self.__dict__, "_chunks": OrderedDict()}
+
+    def _middle(self, z):
+        """The middle of the scroll at height z, as this mesh shows it."""
+        curve, z0, dz = self._axis
+        return np.stack([np.polyval(c, (z - z0) / dz) for c in curve.T], -1)
 
     def _winding(self):
         """How many turns each search node lies from the mesh's first column. None if the mesh is a single wrap."""
@@ -114,7 +132,7 @@ class Segment:
         middle = np.array([xyz[r][ok[r]].mean(0) for r in full])
         z0, dz = middle[:, 2].mean(), np.ptp(middle[:, 2]) + 1
         curve = np.polyfit((middle[:, 2] - z0) / dz, middle[:, :2], min(3, len(full) // 8) if dz > 2 else 0)
-        self._middle = lambda z: np.stack([np.polyval(c, (z - z0) / dz) for c in curve.T], -1)
+        self._axis = curve, z0, dz
         rel = xyz[..., :2] - self._middle(xyz[..., 2])
         wind, last = np.full(ok.shape, np.nan), None
         for r in np.flatnonzero(ok.sum(1) >= 2):
@@ -161,8 +179,11 @@ class Segment:
         d, k = self._tree.query(points)
         i, j = self._nodes[k].T
         last_i, last_j = np.array(self.valid.shape) - 1
-        a = self.xyz[np.minimum(i + 1, last_i), j] - self.xyz[np.maximum(i - 1, 0), j]
-        b = self.xyz[i, np.minimum(j + 1, last_j)] - self.xyz[i, np.maximum(j - 1, 0)]
+        # beside a hole or a rim only the neighbours that exist may set the normal: a missing node has no position
+        up, down, right, left = (np.where(self.valid[q, r], step, 0) for q, r, step in (
+            (np.minimum(i + 1, last_i), j, 1), (np.maximum(i - 1, 0), j, 1), (i, np.minimum(j + 1, last_j), 1), (i, np.maximum(j - 1, 0), 1)))
+        a = self.xyz[np.minimum(i + up, last_i), j] - self.xyz[np.maximum(i - down, 0), j]
+        b = self.xyz[i, np.minimum(j + right, last_j)] - self.xyz[i, np.maximum(j - left, 0)]
         normal = np.cross(a, b)
         size = np.linalg.norm(normal, axis=-1)
         along = np.abs(((points - self.xyz[i, j]) * normal).sum(-1)) / np.maximum(size, 1e-6)

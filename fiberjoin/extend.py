@@ -33,6 +33,12 @@ class CT:
         self.grid = -(-self.shape // self.chunk)
         self._chunks, self._lock = {}, threading.Lock()
 
+    def __getstate__(self):  # a lock cannot go to another process, and the chunks are read again there
+        return {k: v for k, v in self.__dict__.items() if k not in ("_chunks", "_lock")}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state, _chunks={}, _lock=threading.Lock())
+
     def _load(self, key):
         name = self.meta.get("dimension_separator", ".").join(map(str, np.unravel_index(key, self.grid)))
         raw = _read(self.url, name, self.cache)
@@ -92,9 +98,10 @@ def _nodes_at(xyz, valid, rows, cols):
     return out, ok
 
 
-def extend(source, edge, centre, side, gap_mm, width_mm, ct):
+def extend(source, edge, centre, side, gap_mm, width_mm, ct, least=ROWS):
     """Continue the source mesh over the gap. Returns two sets of far-side points in mesh coordinates:
     where the scan leads, and where a smooth plate leads with no help from the scan.
+    It rests on ROWS rows of the mesh behind the edge, or on as many as there are, but no fewer than `least`.
     """
     if side not in SIDES:
         raise ValueError(f"side must be one of {SIDES}")
@@ -106,18 +113,21 @@ def extend(source, edge, centre, side, gap_mm, width_mm, ct):
     step = step if step < 0.75 else max(1, int(round(step)))
     first, sign = int(edge / per), -1 if side in ("above", "left") else 1
     n = int(np.ceil(gap_mm / px / per / step))
-    rows = first + sign * step * np.arange(-ROWS + 1, 1)
     cols = np.arange(int((centre - width_mm / px / 2) / per), int((centre + width_mm / px / 2) / per), step)
-    if rows.min() < 0 or rows.max() > len(xyz) - 1 or cols.min() < 0 or cols.max() > xyz.shape[1] - 1:
-        raise ValueError("the source mesh is too small behind the edge")
-    pts = np.zeros((ROWS + n, len(cols), 3))
+    for back in range(ROWS, least - 1, -1):
+        rows = first + sign * step * np.arange(-back + 1, 1)
+        fits = rows.min() >= 0 and rows.max() <= len(xyz) - 1 and cols.min() >= 0 and cols.max() <= xyz.shape[1] - 1
+        if fits:
+            behind, there = _nodes_at(xyz, valid, rows, cols)
+            if there.mean() >= 0.8:
+                break
+    else:
+        raise ValueError(f"the source mesh is {'mostly empty' if fits else 'too small'} behind the edge")
+    pts = np.zeros((back + n, len(cols), 3))
     known = np.zeros(pts.shape[:2], bool)
-    pts[:ROWS], known[:ROWS] = _nodes_at(xyz, valid, rows, cols)
-    pts[:ROWS] *= ct.scale
-    if known[:ROWS].mean() < 0.8:
-        raise ValueError("the source mesh is mostly empty behind the edge")
+    pts[:back], known[:back] = behind * ct.scale, there
     solve = np.zeros_like(known)
-    solve[ROWS:] = True
+    solve[back:] = True
     plate = reconstruct(pts, known, solve, None, "plate")
     followed = adaptive(pts, known, solve, ct, plate=plate)
     return followed[-1] / ct.scale, plate[-1] / ct.scale
