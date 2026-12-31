@@ -26,6 +26,7 @@ from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 
 from .extend import CT
+from .match import names_in_villa, not_tied
 from .pieces import MAX_GAP_MM, RenderedSegment, node_spacing, point_file, read_mesh, rejoin
 from .segment import split_level
 
@@ -579,7 +580,10 @@ def join_patches(folder, ct, voxel_um, out, level=1, ct_scale=1.0, cache=None, m
         (out / "work").rmdir()
     report = dict(settings={k: v for k, v in use.items() if k != "out"}, middle=middle.round(1).tolist(), left_out=refused, pairs=rows, tests=tests)
     (out / "report.json").write_text(json.dumps(report, indent=1))
-    (out / "same-sheet.json").write_text(json.dumps(point_file(links), indent=1))
+    folders = names_in_villa({**{(n,): Path(folder) / n for n in refused}, **{n.removesuffix(".tifxyz"): p for n, p in zip(patches.names, patches.paths)}}) if links else {}
+    if lost := not_tied([(a, b) for a, b, _ in links], folders):
+        say(lost)
+    (out / "same-sheet.json").write_text(json.dumps(point_file(links, folders=folders), indent=1))
     with open(out / "pairs.csv", "w", newline="") as f:
         w = csv.DictWriter(f, ["answer", "a", "b", "why", "gap_mm", "contact_mm", "x", "y", "z", "turned_deg", "mirrored", "off_grid_mm", "decision", "seconds", "picture"])
         w.writeheader(), w.writerows(rows)  # one row per pair, tested or not

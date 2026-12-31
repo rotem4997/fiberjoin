@@ -1,15 +1,18 @@
 """Find which candidate surface continues a source surface across a gap."""
 from __future__ import annotations
 
+import json
 import time
+import uuid
 from dataclasses import replace
+from pathlib import PurePosixPath
 
 import numpy as np
 
 from .core import (MIN_CONFIDENCE, SAME_UM, TOUCH_UM, WEAK_FIBRES, WEIGHTS, WEIGHTS_TWO, Params, above_chance, chance_scales, chance_scores, combine,
                    compare, compare_scales, describe, describe_scales, rank, self_strength)
 from .extend import ROWS, extend
-from .segment import View
+from .segment import View, _read
 
 MIN_COVER = 0.8
 
@@ -183,8 +186,45 @@ def _weigh(out, detail, names, strength, source, edge, centre, side, gap_mm, can
                             "touches": beside(names[k], TOUCH_UM)} for k in best])
 
 
-def point_collections(results, scale=1.0):
-    """Confident matches as same-winding point pairs, in VC3D's point collection JSON."""
+def name_in_villa(folder, cache=None):
+    """What villa's object store calls a tifxyz folder: the name in its meta.json, else the folder's own without its last ending."""
+    try:
+        given = json.loads(_read(str(folder), "meta.json", cache) or b"{}").get("name")
+    except (OSError, ValueError, AttributeError):  # no connection, or not the JSON it should be: the links matter more than their name
+        given = None
+    return given or PurePosixPath(str(folder).replace("\\", "/").rstrip("/")).stem
+
+
+def names_in_villa(folders, cache=None):
+    """What villa calls each of these folders; None for one whose name another folder has too, because the store keeps one surface per name."""
+    called, places = {n: name_in_villa(f, cache) for n, f in folders.items()}, {}
+    for n, f in folders.items():
+        places.setdefault(called[n], set()).add(str(f).rstrip("/"))
+    return {n: name if len(places[name]) == 1 else None for n, name in called.items()}
+
+
+def between(a, b, points, folders=None, **metadata):
+    """One link in VC3D's point collection JSON, without its points. villa's object store reads the name as "tie these points to
+    these two surfaces". Without it each point goes to the largest surface within reach: where the uncut trace is in the store too,
+    both ends then land on that, and the link says nothing. The uuid is what the store tells links apart by; the same link always gets the same.
+    folders: what villa calls each, from names_in_villa. A surface whose name isn't its own can't be found by it, so its links get a plain name."""
+    one, two = ((folders or {}).get(n, n) for n in (a, b))
+    told = f"fiberjoin {one} {two} {[[round(float(x), 2) for x in q] for q in points]}"
+    return {"name": f"between_surfaces__{one}__{two}" if one and two else f"{a}_{b}", "uuid": str(uuid.uuid5(uuid.NAMESPACE_URL, told)),
+            "color": [0.2, 0.8, 0.4], "metadata": {"winding_is_absolute": False, "tool": "fiberjoin", **metadata}}
+
+
+def not_tied(pairs, folders):
+    """A sentence for the user if some linked pairs can't be tied to their surfaces by name, else nothing."""
+    lost = [pair for pair in pairs if any(folders.get(n, n) is None for n in pair)]
+    if lost:
+        shared = next(n for n in lost[0] if folders.get(n, n) is None)
+        return (f"in villa's object store {shared} would have the same name as another surface. Links not tied to their surfaces by name: {len(lost)} of {len(pairs)} "
+                "linked pairs. To tie them, give each folder its own name, in meta.json or ending in .tifxyz, and run again")
+
+
+def point_collections(results, scale=1.0, folders=None):
+    """Confident matches as same-winding point pairs, in VC3D's point collection JSON. folders: what villa calls each segment."""
     now, cols, pid = int(time.time() * 1000), {}, 0
     for r in results:
         if r["verdict"] != "match":
@@ -194,10 +234,6 @@ def point_collections(results, scale=1.0):
             for q in pair:
                 pts[str(pid)] = {"p": [float(x) * scale for x in q], "wind_a": None, "creation_time": now}
                 pid += 1
-            cols[str(len(cols))] = {
-                "name": f"fiberjoin_{r['source']}_{r['order'][0]}_{len(cols)}",
-                "color": [0.2, 0.8, 0.4],
-                "metadata": {"winding_is_absolute": False, "tool": "fiberjoin", "margin": r["margin"]},
-                "points": pts,
-            }
+            a, b = r["source"], r["order"][0]
+            cols[str(len(cols))] = {**between(a, b, [q["p"] for q in pts.values()], folders, margin=r["margin"], pair=f"{a}_{b}"), "points": pts}
     return {"vc_pointcollections_json_version": "1", "collections": cols}

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,7 +12,7 @@ from fiberjoin.cli import in_words, load_segments, main, pixel_of
 from fiberjoin.core import (WEAK_FIBRES, Params, above_chance, chance_scales, combine, compare_scales, describe_scales, fit_weights, rank,
                              self_strength)
 from fiberjoin.extend import CT, ROWS, _nodes_at, extend
-from fiberjoin.match import match, match_largest, point_collections
+from fiberjoin.match import match, match_largest, name_in_villa, names_in_villa, not_tied, point_collections
 from fiberjoin.pieces import (ALONE_UM, LEAST_ROWS, NOT_ASKED, RenderedSegment, Renderer, after_following, decide, facing, find_pieces, groups, hole_between, holds, join_points,
                               label_nodes, node_spacing, point_file, off_from_before, off_where_asked, read_mesh, STAYS_UM, strip_places, together, widest)
 from fiberjoin import segment
@@ -622,3 +623,52 @@ def test_a_file_that_another_worker_is_reading_is_left_in_place(tmp_path, monkey
     done.write_bytes(b"there")
     segment.put(mine, done)
     assert done.read_bytes() == b"there" and not mine.exists()
+
+
+def test_points_name_the_two_surfaces_for_villa(tmp_path):
+    """villa's object store ties a point collection to two surfaces by its name, and else to the largest surface near."""
+    link = [("p1", "p2", [([1, 2, 3], [4, 5, 6]), ([1, 2, 4], [4, 5, 7])])]
+    made = [list(point_file(link, folders={"p1": "mine"})["collections"].values()) for _ in range(2)]
+    assert [c["name"] for c in made[0]] == ["between_surfaces__mine__p2"] * 2
+    assert [c["metadata"]["pair"] for c in made[0]] == ["p1_p2_0", "p1_p2_1"]
+    assert made[0][0]["uuid"] == made[1][0]["uuid"] != made[0][1]["uuid"]  # the same link again is the same link, another one is not
+    alike = list(point_file(link, folders={"p1": None, "p2": "w"})["collections"].values())
+    assert alike[0]["name"] == "p1_p2"
+    assert made[0][0]["uuid"] != point_file(link, 2.0, {"p1": "mine"})["collections"]["0"]["uuid"]
+    r = dict(verdict="match", source="w1", order=["w2"], links=[([1, 2, 3], [4, 5, 6])], margin=1.0)
+    assert [c["name"] for c in point_collections([r], folders={"w2": "sheet"})["collections"].values()] == ["between_surfaces__w1__sheet"]
+    (tmp_path / "a.b.tifxyz").mkdir()
+    assert name_in_villa(tmp_path / "a.b.tifxyz") == name_in_villa(f"{tmp_path}/a.b.tifxyz/") == "a.b"
+    for text, name in (('{"name": "named"}', "named"), ("not json", "a.b"), ("[]", "a.b"), ('{"name": null}', "a.b")):
+        (tmp_path / "a.b.tifxyz/meta.json").write_text(text)
+        assert name_in_villa(tmp_path / "a.b.tifxyz") == name
+    # a name is of use only if no other surface has it, linked or not; two turns of one mesh are one surface
+    folders = names_in_villa({"p1": "/x/w.1", "p2": "/x/v", "p3": "/y/w.2", "t": "/x/t", "t@2": "/x/t/"})
+    assert folders == {"p1": None, "p2": "v", "p3": None, "t": "t", "t@2": "t"}
+    assert "1 of 2" in not_tied([("p2", "p1"), ("p2", "t")], folders) and not_tied([("p2", "t"), ("t", "t@2")], folders) is None
+
+
+@pytest.mark.parametrize("winner", ["s2", "s2@1", None])
+def test_match_writes_its_points_whatever_the_answer(vertical, tmp_path, monkeypatch, winner):
+    """Names are looked up only for a match, in the user's own cache, and a lost connection costs the name and not the links."""
+    import fiberjoin.cli as cli
+
+    asked = []
+
+    def offline(base, name, cache=None):
+        asked.append(cache)
+        raise ConnectionError("offline")
+
+    r = dict(verdict="match" if winner else "unsure", order=[winner] if winner else [], source="s3", links=[([1, 2, 3], [4, 5, 6])], margin=1.0, candidates=[], confidence=0.9)
+    monkeypatch.setattr(cli, "match_largest", lambda *a, **k: r)
+    monkeypatch.setattr(cli, "in_words", lambda *a: "")
+    f = tmp_path / "list.json"
+    f.write_text(json.dumps(dict(voxel_um=9.6, level=1, segments=vertical)))
+    segs = cli.load_segments(f)
+    monkeypatch.setattr(cli, "load_segments", lambda *a, **k: segs)
+    f.write_text(json.dumps(dict(voxel_um=9.6, level=1, cache="~/there", segments=[{**s, "mesh": f"https://far/{s['name']}.tifxyz"} for s in vertical])))
+    monkeypatch.setattr("fiberjoin.match._read", offline)
+    cli.main(["match", str(f), "--source", "s3", "--side", "below", "--edge", "350", "--centre", "800", "--gap", "2", "--points", str(tmp_path / "o.json")])
+    made = list(json.loads((tmp_path / "o.json").read_text())["collections"].values())
+    assert [c["name"] for c in made] == (["between_surfaces__s3__s2"] if winner else [])
+    assert [Path(f) for f in asked] == ([Path("~/there").expanduser()] * 2 if winner else [])

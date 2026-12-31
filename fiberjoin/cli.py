@@ -11,8 +11,8 @@ import numpy as np
 
 from .core import MIN_CONFIDENCE, SAME_UM, WEIGHTS, WEIGHTS_TWO, Params, combine
 from .extend import CT
-from .match import match, match_largest, point_collections
-from .pieces import RenderedSegment, point_file, rejoin
+from .match import match, match_largest, names_in_villa, not_tied, point_collections
+from .pieces import RenderedSegment, find_pieces, point_file, rejoin
 from .segment import SIDES, Segment, TooThin, View
 
 
@@ -261,7 +261,16 @@ def run_match(args):
     if r.get("fibres") == "weak":
         print("weak fibres: this sheet barely recognises itself across such a gap, so the answer rests mostly on following the scan", file=sys.stderr)
     if args.points:
-        Path(args.points).write_text(json.dumps(point_collections([r], args.scale)))
+        folders = {}
+        if r["verdict"] == "match":
+            cfg = json.loads(Path(args.segments).read_text())
+            pair = (args.source, r["order"][0])
+            meshes = {s["name"]: s["mesh"] for s in cfg["segments"]}
+            meshes.update({n: meshes[n.split("@")[0]] for n in pair if n not in meshes and n.split("@")[0] in meshes})  # "w1@2" is a turn of w1
+            folders = names_in_villa({n: m for n, m in meshes.items() if n in pair or "://" not in m}, cfg.get("cache") and os.path.expanduser(cfg["cache"]))
+            if lost := not_tied([pair], folders):
+                print("fiberjoin: " + lost, file=sys.stderr)
+        Path(args.points).write_text(json.dumps(point_collections([r], args.scale, folders)))
         if r["verdict"] != "match":
             print("not confident: the point file is empty", file=sys.stderr)
 
@@ -298,9 +307,12 @@ def run_pieces(args):
     for r in report["pairs"]:
         count[r["decision"]] = count.get(r["decision"], 0) + 1
     print(json.dumps({"pairs": count, "groups": report["groups"]}, indent=1))
-    Path(args.points).write_text(json.dumps(point_file(links["join"], args.scale), indent=1))
+    folders = names_in_villa({**{n: f.resolve() for n, f in find_pieces(args.pieces).items()}, None: args.trace}) if any(links.values()) else {}
+    if lost := not_tied([(a, b) for found in links.values() for a, b, _ in found], folders):
+        print("fiberjoin: " + lost, file=sys.stderr)
+    Path(args.points).write_text(json.dumps(point_file(links["join"], args.scale, folders), indent=1))
     if args.likely:
-        Path(args.likely).write_text(json.dumps(point_file(links["likely"], args.scale), indent=1))
+        Path(args.likely).write_text(json.dumps(point_file(links["likely"], args.scale, folders), indent=1))
     if args.report:
         Path(args.report).write_text(json.dumps(report, indent=1))
 

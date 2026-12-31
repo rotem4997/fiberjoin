@@ -23,7 +23,7 @@ from scipy.spatial import cKDTree
 
 from .core import MIN_CONFIDENCE, SAME_UM, Params, combine
 from .extend import ROWS, CT, extend
-from .match import match
+from .match import between, match
 from .segment import Segment, _read, median_step, put, split_level
 
 # width x strip height in mm, with the block and sideways search that fit them. All are tried on every pair.
@@ -589,8 +589,8 @@ def rejoin(trace_path, folder, segments, voxel_um, level, ct_url, ct_scale, cach
                 area_cm2={n: round(float(s), 2) for n, s in zip(names, area)}), links
 
 
-def point_file(links, scale=1.0):
-    """Same-winding pairs in VC3D's point collection JSON."""
+def point_file(links, scale=1.0, folders=None):
+    """Same-winding pairs in VC3D's point collection JSON. folders: what villa calls each piece."""
     now, cols, pid = int(time.time() * 1000), {}, 0
     for a, b, pairs in links:
         for n, pair in enumerate(pairs):
@@ -598,6 +598,5 @@ def point_file(links, scale=1.0):
             for q in pair:
                 pts[str(pid)] = {"p": [x * scale for x in q], "wind_a": None, "creation_time": now}
                 pid += 1
-            cols[str(len(cols))] = {"name": f"{a}_{b}_{n}", "color": [0.2, 0.8, 0.4],
-                                    "metadata": {"winding_is_absolute": False, "tool": "fiberjoin"}, "points": pts}
+            cols[str(len(cols))] = {**between(a, b, [q["p"] for q in pts.values()], folders, pair=f"{a}_{b}_{n}"), "points": pts}
     return {"vc_pointcollections_json_version": "1", "collections": cols}
