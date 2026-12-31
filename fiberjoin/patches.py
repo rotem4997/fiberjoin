@@ -27,6 +27,7 @@ from scipy.spatial import cKDTree
 
 from .extend import CT
 from .pieces import MAX_GAP_MM, RenderedSegment, node_spacing, point_file, read_mesh, rejoin
+from .segment import split_level
 
 GRID_UM = 93.62  # step of the new grid: 10 voxels of a 9.362 um scan
 HALF_MM = 7.0  # the new grid reaches this far from the middle of the contact
@@ -523,10 +524,8 @@ def _pair(job):
 
 def check_scan(ct, ct_scale, cache):
     """A wrong address would otherwise show up as "can't tell" for every pair."""
-    base, _, level = ct.rstrip("/").rpartition("/")
-    if not level.isdigit():
-        raise ValueError("--ct must end with its level, such as volume.zarr/0")
-    for at, what in ((ct, "no such scan"), (f"{base}/{int(level) + 1}", "the next coarser level of the scan is needed too, and missing")):
+    base, level = split_level(ct)
+    for at, what in ((ct, "no such scan"), (f"{base}/{level + 1}", "the next coarser level of the scan is needed too, and missing")):
         try:
             CT(at, ct_scale, cache)
         except FileNotFoundError:

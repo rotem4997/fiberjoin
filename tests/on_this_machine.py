@@ -26,7 +26,8 @@ LINES = []
 
 def measured(what, command, good=lambda: True):
     start, most = time.time(), 0
-    run = subprocess.Popen([sys.executable, *command], cwd=HERE.parent)
+    said = tempfile.TemporaryFile()
+    run = subprocess.Popen([sys.executable, *command], cwd=HERE.parent, stdout=said, stderr=subprocess.STDOUT)
     family = psutil.Process(run.pid)
     while run.poll() is None:
         held = 0
@@ -41,9 +42,15 @@ def measured(what, command, good=lambda: True):
                 pass
         most = max(most, held)
         time.sleep(0.2)
+    said.seek(0)
+    text = said.read().decode("utf-8", "replace")
+    print(text, flush=True)
     fine = run.returncode == 0 and good()
     LINES.append(f"| {what} | {'passed' if fine else '**FAILED**'} | {most / 1e6:.0f} MB | {time.time() - start:.0f} s |")
     print(LINES[-1], flush=True)
+    if os.environ.get("GITHUB_ACTIONS"):  # shown on the page of the run, also to those who are not signed in
+        more = "" if fine else "%0A" + "%0A".join(text.replace("%", "%25").splitlines()[-25:])
+        print(f"::{'notice' if fine else 'error'}::{what}: {'passed' if fine else 'FAILED'}, {most / 1e6:.0f} MB, {time.time() - start:.0f} s{more}", flush=True)
     return fine
 
 
@@ -57,6 +64,7 @@ class Here:
 
 
 def main():
+    sys.stdout.reconfigure(errors="replace")  # a Windows console does not know every character
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         d = Path(d)
         make = made.scroll

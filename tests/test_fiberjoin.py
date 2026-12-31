@@ -14,6 +14,7 @@ from fiberjoin.extend import CT, ROWS, _nodes_at, extend
 from fiberjoin.match import match, match_largest, point_collections
 from fiberjoin.pieces import (ALONE_UM, LEAST_ROWS, NOT_ASKED, RenderedSegment, Renderer, after_following, decide, facing, find_pieces, groups, hole_between, holds, join_points,
                               label_nodes, node_spacing, point_file, off_from_before, off_where_asked, read_mesh, STAYS_UM, strip_places, together, widest)
+from fiberjoin import segment
 from fiberjoin.segment import SIDES, Segment, TooThin
 
 H, W, NODE = 900, 1600, 10
@@ -267,8 +268,6 @@ def test_rendered_surface_volume_shows_the_sheet_in_the_middle():
 
 
 def test_reading_survives_a_short_server_failure(monkeypatch):
-    from fiberjoin import segment
-
     class Answer:
         def __init__(self, code):
             self.status_code, self.content = code, b"ok"
@@ -600,3 +599,26 @@ def test_a_wrong_path_or_a_broken_list_is_said_plainly(tmp_path):
     listed.write_text(json.dumps(dict(voxel_um=9.362, ct="no/such/scan/0", segments=[dict(name="a", mesh=str(tmp_path / "none"))])))
     with pytest.raises(SystemExit, match="a: not found"):
         main(run)
+
+
+def test_a_scan_is_split_from_its_level_also_on_windows(tmp_path):
+    assert segment.split_level(str(tmp_path / "scan.zarr" / "2")) == ((tmp_path / "scan.zarr").as_posix(), 2)
+    assert segment.split_level("https://x/scan.zarr/0/") == ("https://x/scan.zarr", 0)
+    assert segment.split_level("scan.zarr/0/") == ("scan.zarr", 0)
+    with pytest.raises(ValueError, match="must end with its level"):
+        segment.split_level("scan.zarr")
+
+
+def test_a_file_that_another_worker_is_reading_is_left_in_place(tmp_path, monkeypatch):
+    done, mine = tmp_path / "0.0.0", tmp_path / "0.0.0.7"
+    mine.write_bytes(b"new")
+
+    def refuse(a, b):
+        raise PermissionError(b)
+
+    monkeypatch.setattr(segment.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        segment.put(mine, done)
+    done.write_bytes(b"there")
+    segment.put(mine, done)
+    assert done.read_bytes() == b"there" and not mine.exists()

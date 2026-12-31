@@ -36,6 +36,25 @@ def _session():
     return _SESSIONS[pid]
 
 
+def split_level(ct):
+    """A scan's address without its level, and the level."""
+    path = ct.rstrip("/") if "://" in ct else Path(ct).as_posix()  # Windows writes its own paths with a backslash
+    base, slash, level = path.rpartition("/")
+    if not level.isdigit():
+        raise ValueError("ct must end with its level, such as volume.zarr/0")
+    return base if slash else ".", int(level)
+
+
+def put(tmp, f):
+    """Move a finished file into place. Windows refuses while another worker reads the one that is there already, which is as good."""
+    try:
+        os.replace(tmp, f)
+    except PermissionError:
+        if not Path(f).exists():
+            raise
+        os.remove(tmp)
+
+
 def _read(base, name, cache=None):
     base = base.rstrip("/")
     if base.startswith("s3://vesuvius-challenge-open-data/"):
@@ -64,7 +83,7 @@ def _read(base, name, cache=None):
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f"{f.name}.{os.getpid()}")
         tmp.write_bytes(r.content)
-        os.replace(tmp, f)
+        put(tmp, f)
     return r.content
 
 
