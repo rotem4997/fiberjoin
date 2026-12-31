@@ -177,7 +177,7 @@ def run(scroll, folder, tmp_path, *more):
     return json.loads((tmp_path / "out/report.json").read_text())
 
 
-def test_from_a_folder_of_patches_to_answers_and_pictures(scroll, tmp_path):
+def test_from_a_folder_of_patches_to_answers_and_pictures(scroll, tmp_path, capsys):
     pytest.importorskip("PIL")
     folder = tmp_path / "in"
     for k in range(SHEETS):
@@ -187,6 +187,7 @@ def test_from_a_folder_of_patches_to_answers_and_pictures(scroll, tmp_path):
     patch(folder, "two", (0.15, 4.6), (-3, 3), radius=RADIUS - 3 * SPACING, turn=-50, mirror=True, step=12.0)
     patch(folder, "scrap", (10, 12), (-3, 3))
     (folder / "scrap/x.tif").write_bytes(b"not a picture")
+    (folder / "scrap/meta.json").write_text('{"name": "two"}')  # left out here, but villa would take it in under this name
     (tmp_path / "pairs.txt").write_text("one two\ns0, s1\none nobody\n")
     report = run(scroll, folder, tmp_path, "--pairs", str(tmp_path / "pairs.txt"))
     others = {(r["a"], r["b"]): r for r in report["pairs"] if "two" not in (r["a"], r["b"])}
@@ -196,7 +197,9 @@ def test_from_a_folder_of_patches_to_answers_and_pictures(scroll, tmp_path):
     assert {row["a"], row["b"]} == {"one", "two"}
     assert "scrap" in report["left_out"]
     assert (tmp_path / "out" / row["picture"]).stat().st_size > 10000
-    assert json.loads((tmp_path / "out/same-sheet.json").read_text())["collections"]
+    made = json.loads((tmp_path / "out/same-sheet.json").read_text())["collections"].values()
+    assert {c["name"] for c in made} <= {"one_two", "two_one"}
+    assert made and "two would have the same name" in capsys.readouterr().out
     assert not (tmp_path / "out/work").exists()
     with open(tmp_path / "out/pairs.csv") as f:
         assert sorted(r["answer"] for r in csv.DictReader(f)) == ["can't tell", "can't tell", "same sheet"]
