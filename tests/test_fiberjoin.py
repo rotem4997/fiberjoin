@@ -671,4 +671,4 @@ def test_match_writes_its_points_whatever_the_answer(vertical, tmp_path, monkeyp
     cli.main(["match", str(f), "--source", "s3", "--side", "below", "--edge", "350", "--centre", "800", "--gap", "2", "--points", str(tmp_path / "o.json")])
     made = list(json.loads((tmp_path / "o.json").read_text())["collections"].values())
     assert [c["name"] for c in made] == (["between_surfaces__s3__s2"] if winner else [])
-    assert asked == ([str(Path("~/there").expanduser())] * 2 if winner else [])
+    assert [Path(f) for f in asked] == ([Path("~/there").expanduser()] * 2 if winner else [])
