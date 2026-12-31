@@ -9,5 +9,5 @@ if _sys.argv[1:2] == ["patches"]:  # before numpy starts: every worker is busy i
 from .core import Params, describe, compare, rank
 from .segment import Segment
 
-__version__ = "0.8.0"
+__version__ = "0.8.1"
 __all__ = ["Params", "Segment", "describe", "compare", "rank"]

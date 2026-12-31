@@ -24,7 +24,7 @@ from scipy.spatial import cKDTree
 from .core import MIN_CONFIDENCE, SAME_UM, Params, combine
 from .extend import ROWS, CT, extend
 from .match import match
-from .segment import Segment, _read, median_step
+from .segment import Segment, _read, median_step, put, split_level
 
 # width x strip height in mm, with the block and sideways search that fit them. All are tried on every pair.
 SIZES = {
@@ -160,10 +160,8 @@ class RenderedSegment(Segment):
     _open = OrderedDict()  # the renderers in use; they are large, so only a few stay
 
     def __init__(self, name, mesh, voxel_um, level, ct_url, scale, cache, folder):
-        base, lev = ct_url.rstrip("/").rsplit("/", 1)
-        if not lev.isdigit():
-            raise ValueError("ct must end with its level, such as volume.zarr/0")
-        self.scan, self.scale, self.folder = f"{base}/{int(lev) + 1}", scale, Path(folder) / name / str(level)
+        base, lev = split_level(ct_url)
+        self.scan, self.scale, self.folder = f"{base}/{lev + 1}", scale, Path(folder) / name / str(level)
         xyz = read_mesh(mesh, cache)
         per_node = node_spacing(xyz, mesh, cache) / 2**level
         shape = [LAYERS, *(int(round(n * per_node)) for n in xyz.shape[:2])]
@@ -188,7 +186,7 @@ class RenderedSegment(Segment):
             a = r.tile(i, j)
             tmp = f"{f}.{os.getpid()}.{threading.get_ident()}"
             (np.zeros((LAYERS, TILE, TILE), np.uint8) if a is None else a).tofile(tmp)
-            os.replace(tmp, f)
+            put(tmp, f)
         return super()._chunk(i, j)
 
 
@@ -216,15 +214,13 @@ def _render(job):
         if a is not None:
             tmp = f"{path}.{os.getpid()}"
             a.tofile(tmp)
-            os.replace(tmp, path)
+            put(tmp, path)
 
 
 def surface_volume(xyz, per_node, level, ct_url, scale, cache, out, workers):
     """Write the surface volume of a trace that has none. Finished tiles are kept, so it can be resumed."""
-    base, lev = ct_url.rstrip("/").rsplit("/", 1)
-    if not lev.isdigit():
-        raise ValueError("ct must end with its level, such as volume.zarr/0")
-    r = Renderer(xyz, per_node, CT(f"{base}/{int(lev) + 1}", 1.0, cache), scale)
+    base, lev = split_level(ct_url)
+    r = Renderer(xyz, per_node, CT(f"{base}/{lev + 1}", 1.0, cache), scale)
     d = Path(out) / str(level)
     d.mkdir(parents=True, exist_ok=True)
     meta = _zarray([LAYERS, *r.shape])

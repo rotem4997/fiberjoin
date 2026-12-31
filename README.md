@@ -13,7 +13,7 @@ Two commands:
 
 A third one, `fiberjoin patches`, takes separate patches that never were one trace. It is [experimental and missed its test](#experimental-separate-patches).
 
-Status: 0.8.0, a research prototype. New: `pieces` finds more right joins between [small pieces of one trace](#080-small-pieces-of-one-trace), and a [fault in measuring distance](#known-fault-distances-beside-a-hole-or-an-edge) is corrected. `pieces` no longer stops with `KeyError: 'renderer'` or `'segments'` where Python starts its workers as new processes, as on macOS, Windows, and Linux from Python 3.14 ([issue 1](https://github.com/rotem4997/fiberjoin/issues/1); thanks to kmbrgandhi for the report and the diagnosis). That was tested on Linux with each way of starting workers, not on macOS or Windows themselves. Nothing changes for large pieces. It joins papyrus that is already traced and opens none that is new. **Before you choose it: where your pieces touch each other, simply joining what touches links more of them** ([measured on OneSheet's pieces](#onesheets-pieces-in-phercparis4-against-joining-what-touches)); fiberjoin is for the gaps, and there it leaves most pairs open. If you joined pieces with 0.6.0 or earlier, run them again: there were more [wrong joins where two sheets touch](#070-where-two-sheets-touch). It still makes some, there and [at gaps](#known-weakness-of-pieces-gaps-between-the-pieces).
+Status: 0.8.1, a research prototype. New: `pieces` finds more right joins between [small pieces of one trace](#080-small-pieces-of-one-trace), and a [fault in measuring distance](#known-fault-distances-beside-a-hole-or-an-edge) is corrected. `pieces` no longer stops with `KeyError: 'renderer'` or `'segments'` where Python starts its workers as new processes, as on macOS, Windows, and Linux from Python 3.14 ([issue 1](https://github.com/rotem4997/fiberjoin/issues/1); thanks to kmbrgandhi for the report and the diagnosis). That was tested on Linux with each way of starting workers; a user reports that `pieces` then ran on an Apple silicon Mac. Since 0.8.1 the tests also run [on GitHub's machines](https://github.com/rotem4997/fiberjoin/actions/workflows/tests.yml), on Linux, Windows and a Mac with Apple silicon, Windows paths with a backslash are read, and strips are built from the scan with less memory and the same answers. Nothing changes for large pieces. It joins papyrus that is already traced and opens none that is new. **Before you choose it: where your pieces touch each other, simply joining what touches links more of them** ([measured on OneSheet's pieces](#onesheets-pieces-in-phercparis4-against-joining-what-touches)); fiberjoin is for the gaps, and there it leaves most pairs open. If you joined pieces with 0.6.0 or earlier, run them again: there were more [wrong joins where two sheets touch](#070-where-two-sheets-touch). It still makes some, there and [at gaps](#known-weakness-of-pieces-gaps-between-the-pieces).
 
 ## Which command for your gap?
 
@@ -27,6 +27,8 @@ Status: 0.8.0, a research prototype. New: `pieces` finds more right joins betwee
 If the pieces touch, you probably don't need this tool: [join what touches](#onesheets-pieces-in-phercparis4-against-joining-what-touches).
 
 **Known limit: a hole in the mesh stops `pieces`.** Where the trace has no mesh at the tear itself, `pieces` usually can't test it ([8 of 8 places tried](#known-limit-a-hole-at-the-cut)), and it says so on the screen. That is not repaired in this version.
+
+**Known limit: papyrus missing in the gap.** Where the scan shows no papyrus in the gap, `pieces` [links different sheets much more often](#080-small-pieces-of-one-trace), also by `join`. Don't rely on a link there.
 
 **Your own meshes.** Write a list like this, next to your folders, and give the place as a row and column of the mesh, the last good node before the gap:
 
@@ -117,6 +119,8 @@ The gain is 32 points (95%: 26 to 38): 106 right links are new and 10 are lost. 
 | about 1 mm on both sides | 98 | 4 | **55** |
 
 All of it is due to the check that follows the scan. The [corrected distance](#known-fault-distances-beside-a-hole-or-an-edge) by itself, run on the 132 pairs where the two versions differ, changed 3 answers and neither gained nor lost a link.
+
+**In this test the papyrus was whole at every cut. Where it is missing in the gap, wrong links are much more frequent, also by `join`.** At 34 places used in development, with the scan emptied in the computer over gaps of 0.75 and 1.5 mm, 0.8.0 linked 11 of 128 wrong pairs (6 by `join`) and 82 of 136 right ones. Small pieces, about 4.6 mm wide: 7 of 60 wrong. Wide ones: 4 of 68. These gaps are made up, not natural. 0.8.1 gives the same answers as 0.8.0. Don't rely on a link over a gap where the scan shows no papyrus. A check for this is being built.
 
 What this does not show:
 

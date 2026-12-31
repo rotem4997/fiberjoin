@@ -15,6 +15,8 @@ from .segment import SIDES, _read
 ROWS = 20  # trusted mesh rows behind the edge
 NODE_VOXELS = 20  # mesh spacing the solver works with, in CT voxels
 
+AT_ONCE = 50_000  # points sampled at once
+
 
 class CT:
     """Trilinear samples of one level of a scan (zarr v2, uint8), read chunk by chunk."""
@@ -52,6 +54,11 @@ class CT:
     def sample(self, xyz):
         """xyz in voxels of this level."""
         p = xyz[..., ::-1].reshape(-1, 3)
+        # a part at a time: each point needs about 300 bytes on the way, and up to 12 threads are at it at once
+        parts = [self._sample(p[k : k + AT_ONCE]) for k in range(0, max(len(p), 1), AT_ONCE)]
+        return np.concatenate(parts).reshape(xyz.shape[:-1])
+
+    def _sample(self, p):
         low = np.floor(p).astype(int)
         part = (p - low).astype(np.float32)
         # for both corners along each axis: the weight, the chunk's part of the key and the place inside the chunk
@@ -79,7 +86,7 @@ class CT:
         out = np.zeros(len(p), np.float32)
         for (x, y, z), key in zip(corners, keys):
             out += values[slot[key] + x[2] + y[2] + z[2]] * (x[0] * y[0] * z[0])
-        return out.reshape(xyz.shape[:-1])
+        return out
 
 
 def _nodes_at(xyz, valid, rows, cols):
