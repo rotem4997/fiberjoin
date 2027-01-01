@@ -9,10 +9,11 @@ from pathlib import Path
 
 import numpy as np
 
+from . import reader
 from .core import MIN_CONFIDENCE, SAME_UM, WEIGHTS, WEIGHTS_TWO, Params, combine
 from .extend import CT
 from .match import match, match_largest, names_in_villa, not_tied, point_collections
-from .pieces import RenderedSegment, find_pieces, point_file, rejoin
+from .pieces import HOLE_WIDE_MM, HOLLOW_SHARE, HOLLOW_TESTS, RenderedSegment, find_pieces, point_file, rejoin
 from .segment import SIDES, Segment, TooThin, View
 
 
@@ -20,7 +21,7 @@ def load_ct(path):
     cfg = json.loads(Path(path).read_text())
     if not cfg.get("ct"):
         return None
-    ct = CT(cfg["ct"], cfg.get("ct_scale", 1.0))
+    ct = CT(cfg["ct"], cfg.get("ct_scale", 1.0), cfg.get("cache") and os.path.expanduser(cfg["cache"]))
     if cfg.get("follow_um"):
         ct.node_voxels = cfg["follow_um"] * ct.scale / cfg["voxel_um"]
     return ct
@@ -53,6 +54,19 @@ def load_segments(path, only=None, left_out=None):
         else:
             sys.exit(f"fiberjoin: {s['name']} has no surface volume, and the list names no scan (ct) to build it from")
     return out
+
+
+def can_write(*paths):
+    """Find out now, not after an hour, whether the answers can be written. Makes the folders they go to."""
+    for p in (Path(p) for p in paths if p):
+        if p.is_dir():
+            raise ValueError(f"{p} is a folder; give the name of a file")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        new = not p.exists()
+        with open(p, "ab"):
+            pass
+        if new:
+            p.unlink()
 
 
 _SEGS = {}
@@ -241,6 +255,12 @@ def in_words(r, source):
 def run_match(args):
     if (args.node is None) == (args.edge is None or args.centre is None):
         sys.exit("fiberjoin: say where the gap is, with --node ROW COL (of the mesh) or with --edge and --centre (in pixels)")
+    if args.reader:
+        try:
+            reader.ready()
+        except reader.NoReader as e:
+            sys.exit(f"fiberjoin: {e}")
+    can_write(args.points)
     segs = load_segments(args.segments)
     if args.source not in segs:
         sys.exit(f"fiberjoin: {args.source} is not in {args.segments}. It lists: {', '.join(segs)}")
@@ -256,8 +276,19 @@ def run_match(args):
         seg = segs[args.source]
         hint = f". The narrowest strip is 24 mm wide and 3 mm deep. Pixels run to {seg.shape[1]} rows and {seg.shape[2]} columns, {seg.per_node:.0f} to a mesh step" if "source" in str(e) else ""
         sys.exit(f"fiberjoin: {e}{hint}")
+    second = None
+    if args.reader:
+        try:
+            second = reader.rank(segs[args.source], args.edge, args.centre, args.side, args.gap[0], rest, r, load_ct(args.segments),
+                                 reader.networks_for(json.loads(Path(args.segments).read_text()), args.reader_network), args.reader_strips)
+            r["reader"] = second
+        except ValueError as e:
+            second = str(e)
+            r["reader"] = dict(reader.CREDIT, decides=False, ranking=None, why=second)
     print(json.dumps({k: v for k, v in r.items() if k != "links"}, indent=1))
     print("fiberjoin:", in_words(r, args.source), file=sys.stderr)
+    if second:
+        print(second if isinstance(second, str) else reader.in_words(second), file=sys.stderr)
     if r.get("fibres") == "weak":
         print("weak fibres: this sheet barely recognises itself across such a gap, so the answer rests mostly on following the scan", file=sys.stderr)
     if args.points:
@@ -279,6 +310,7 @@ def run_pieces(args):
     cfg = json.loads(Path(args.segments).read_text())
     if not cfg.get("ct"):
         sys.exit("fiberjoin: the segment list must name the scan (ct)")
+    can_write(args.points, args.likely, args.report)
     left_out = []
     segs = list(load_segments(args.segments, left_out=left_out).values())
     cache = cfg.get("cache") and os.path.expanduser(cfg["cache"])
@@ -298,9 +330,13 @@ def run_pieces(args):
             errors = [t["error"] for t in r["tests"] if "error" in t]
             print("not testable", *r["pieces"], f"({max(set(errors), key=errors.count) if errors else 'no strip fits'})")
     if report.get("hole_at_cut"):
-        print(f"fiberjoin: no mesh between the pieces in {len(report['hole_at_cut'])} of {len(report['pairs'])} pairs. `pieces` needs the trace as it was before "
-              "it was cut, with mesh across the cut; over a real hole most pairs come out as not testable. For a tear in one trace use `match "
-              "--include-source`, which needs 24 mm of edge", file=sys.stderr)
+        print(f"fiberjoin: no mesh between the pieces in {len(report['hole_at_cut'])} of {len(report['pairs'])} pairs. A link there also needs two "
+              f"fibre tests that agree. Over holes wider than {HOLE_WIDE_MM:g} mm the answer is always unsure", file=sys.stderr)
+    bare = [r for r in report["pairs"] if r.get("gap_without_papyrus") is not None and r["gap_without_papyrus"] >= HOLLOW_SHARE]
+    if bare:
+        print(f"fiberjoin: no papyrus to follow in the gap of {len(bare)} of {len(report['pairs'])} pairs: {', '.join(' '.join(r['pieces']) for r in bare[:5])}"
+              f"{' ...' if len(bare) > 5 else ''}. Different sheets are linked more often there: look at each such link in the scan"
+              + (f". Where the mesh is missing too, at least {HOLLOW_TESTS} fibre tests must agree" if any(r.get("mesh_missing") for r in bare) else ""), file=sys.stderr)
     if not report["pairs"]:
         print("fiberjoin: no two pieces face each other within 1.55 mm along at least 2 mm", file=sys.stderr)
     count = {}
@@ -344,11 +380,33 @@ def run_patches(args):
     print(json.dumps({"answers": count, "written to": args.out}))
 
 
+def run_surface(args):
+    from . import surface
+
+    try:
+        answers = [q for f in args.answers or [] for q in surface.read_answers(f)] + [(a, b, "given", None) for a, b in args.pair or []]
+        if not answers and not args.touching:
+            sys.exit("fiberjoin: say what belongs together: --answers with a report of `patches` or `pieces`, --pair A B, or --touching")
+        if args.trace:
+            if args.touching or args.step:
+                sys.exit("fiberjoin: --touching and --step are for separate patches, not for the pieces of a --trace")
+            rows, joins = surface.surface_of_trace(args.trace, args.folder, answers, args.voxel_um, args.out, args.likely)
+        else:
+            rows, joins = surface.surface_of_patches(args.folder, answers, args.voxel_um, args.out, args.touching, args.likely, args.step, args.least_cm2, args.workers)
+    except (ValueError, FileNotFoundError) as e:
+        sys.exit(f"fiberjoin: {e}")
+    for r in rows[:10]:
+        print(f"{r['name']}: {r['area_cm2']:.2f} cm2 from {len(r['patches'])} patches, {sum(r['filled_cm2'].values()):.2f} cm2 of it filled")
+    refused = sum(j.state == "refused" for j in joins)
+    if refused:
+        print(f"{refused} of {len(joins)} joins were refused; {Path(args.out) / 'joins.csv'} says why", file=sys.stderr)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="fiberjoin", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("match", help="rank the segments that may continue one segment across a gap")
-    m.add_argument("segments", help="JSON list of segments (see README)")
+    m.add_argument("segments", help="JSON list of segments (see USE.md)")
     m.add_argument("--source", required=True)
     m.add_argument("--side", choices=SIDES, required=True, help="where the gap lies, seen from the source")
     m.add_argument("--node", type=int, nargs=2, metavar=("ROW", "COL"), help="the place as a row and column of the source mesh, instead of --edge and --centre: the last good node before the gap")
@@ -360,9 +418,14 @@ def main(argv=None):
     m.add_argument("--include-source", action="store_true", help="let the source segment itself be a candidate")
     m.add_argument("--small", action="store_true", help="always use a 24 x 3 mm strip, as version 0.2.0 did")
     m.add_argument("--second-reading", action="store_true", help="experimental: also read the fibres at three thicknesses")
+    m.add_argument("--reader", choices=("plymatch",), help="also rank the candidates with plymatch by Carl Lange (MIT, https://github.com/CarlQLange/vesuvius-plymatch), "
+                   "two small networks that read the fibres. A ranking only: it never says match and links nothing. Needs PyTorch")
+    m.add_argument("--reader-network", choices=(*reader.NETWORKS, "both"), help="which of its networks to ask. By default not the one that was trained on the scroll you list")
+    m.add_argument("--reader-strips", choices=("volume", "scan"), help="where it reads the fibres: published surface volumes, or strips drawn from the scan. "
+                   "By default volumes where every sheet has one a level finer, else the scan")
     m.set_defaults(run=run_match)
     c = sub.add_parser("pieces", help="find which pieces of a cut trace belong together")
-    c.add_argument("segments", help="JSON list of the neighbouring wraps, with the scan (see README)")
+    c.add_argument("segments", help="JSON list of the neighbouring wraps, with the scan (see USE.md)")
     c.add_argument("--trace", required=True, help="the trace before it was cut (tifxyz)")
     c.add_argument("--pieces", required=True, help="folder that holds the pieces (tifxyz)")
     c.add_argument("--points", required=True, help="write the joins here, as a VC3D point collection")
@@ -391,6 +454,19 @@ def main(argv=None):
     s.add_argument("--keep", action="store_true", help="keep the working files of every pair")
     s.add_argument("--workers", type=int, default=4)
     s.set_defaults(run=run_patches)
+    u = sub.add_parser("surface", help="make one surface (tifxyz) of the patches that were found to belong together, and mark what was filled")
+    u.add_argument("folder", help="folder of patches (tifxyz), or with --trace the folder that holds the pieces")
+    u.add_argument("--voxel-um", type=float, required=True, help="size of one step in the coordinates of the patches, in um")
+    u.add_argument("--out", required=True, help="empty folder for the surfaces")
+    u.add_argument("--answers", action="append", metavar="FILE", help="pairs.csv or report.json of `patches`, the --report of `pieces`, or a CSV with columns a,b. Can be given more than once")
+    u.add_argument("--pair", nargs=2, action="append", metavar=("A", "B"), help="these two belong together, by your own judgement")
+    u.add_argument("--touching", action="store_true", help="also join patches whose edges touch, where no answer says otherwise. No fibres are asked")
+    u.add_argument("--likely", action="store_true", help="also use the answers `likely`")
+    u.add_argument("--trace", help="the trace the pieces were cut from (tifxyz): its own mesh comes back at the cuts that were joined")
+    u.add_argument("--step", type=float, help="step of the new grid in voxels; by default that of the largest patch")
+    u.add_argument("--least-cm2", type=float, default=0.0, help="don't write smaller surfaces")
+    u.add_argument("--workers", type=int, default=4)
+    u.set_defaults(run=run_surface)
     b = sub.add_parser("benchmark", help="hide gaps inside known segments and count the right answers")
     b.add_argument("segments")
     b.add_argument("--gap", type=float, nargs="+", default=[2.0, 5.0], metavar="MM")
@@ -398,7 +474,7 @@ def main(argv=None):
     b.add_argument("--tries", type=int, default=1, help="places looked at per trial; the one with most air is used")
     b.add_argument("--workers", type=int, default=4)
     b.add_argument("--seed", type=int, default=0)
-    b.add_argument("--places", help="JSON list of real tears to test instead of hidden gaps")
+    b.add_argument("--places", help="JSON list of gaps to test instead of hidden gaps")
     b.add_argument("--small", action="store_true", help="always use a 24 x 3 mm strip, as version 0.2.0 did")
     b.add_argument("--out")
     b.set_defaults(run=benchmark)
@@ -407,7 +483,7 @@ def main(argv=None):
         args.run(args)
     except json.JSONDecodeError as e:
         sys.exit(f"fiberjoin: a list is not valid JSON: {e}")
-    except FileNotFoundError as e:
+    except (FileNotFoundError, FileExistsError, NotADirectoryError, PermissionError) as e:
         sys.exit(f"fiberjoin: {e}")
 
 

@@ -7,4 +7,4 @@ Also in 0.5.0: in the hidden-gap files `../fit_*.json` and `../fresh_*.json` the
 
 The `turns` labels in this folder were computed again after the release, with the `second_layers` of the unrolling as well as its main surfaces. `unclear` is new. The labels in `../0.4.0/` use the main surfaces only and overstate the disputes.
 
-The answers in these files came from a separate script that decides a little differently from `pieces` whether another wrap lies on the trace. The main README gives the counts by the tool's own rule.
+The answers in these files came from a separate script that decides a little differently from `pieces` whether another wrap lies on the trace. The main RESULTS.md gives the counts by the tool's own rule.

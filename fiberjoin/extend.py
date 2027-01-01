@@ -7,6 +7,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+from scipy.ndimage import binary_dilation, distance_transform_edt, label
 
 from ._ppt.advance import adaptive
 from ._ppt.transport import reconstruct
@@ -105,10 +106,103 @@ def _nodes_at(xyz, valid, rows, cols):
     return out, ok
 
 
-def extend(source, edge, centre, side, gap_mm, width_mm, ct, least=ROWS):
+HOLLOW = 0.3
+LAND_MM = 0.6  # how much further than the gap the sheet may be followed to reach mesh again
+
+
+def hollow_share(sheet, known, bare, ct):
+    """Share of the followed sheet over the hole on which the scan shows no papyrus: it is nearer there to the darkest places
+    around the mesh than to the mesh itself. Then nothing was followed, the sheet was only carried on."""
+    if not bare.any():
+        return None  # the pieces meet: there is no gap to cross
+    if bare.sum() < 10 or known.sum() < 10:
+        return 1.0  # it can't be measured, and what can't be measured doesn't count as papyrus
+    n = np.cross(np.gradient(sheet, axis=0), np.gradient(sheet, axis=1))
+    n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+
+    def around(where, reach):
+        out = ct.sample(sheet[where][:, None] + n[where][:, None] * np.arange(-reach, reach + 1)[None, :, None])
+        return np.stack([out[:, k : k + 3].mean(1) for k in range(out.shape[1] - 2)], 1)
+
+    near = around(known, 14)
+    papyrus, dark = np.median(near[:, near.shape[1] // 2]), np.median(near.min(1))
+    return float((around(bare, 2).max(1) < dark + HOLLOW * (papyrus - dark)).mean())
+
+
+def grow_rims(xyz, labels, spacing, ct, reach, fine=4, behind=20):
+    """Carry each piece on into the hole beside it, up to `reach` nodes and no further than half way to the next piece. Each is
+    followed from its own mesh alone, on a grid `fine` times closer. Returns the mesh with the nodes that were added."""
+    out, bare = xyz.copy(), ~(xyz > 0).all(-1)
+    away = {k: distance_transform_edt(labels != k) for k in np.unique(labels[labels > 0])}
+    for k, d in away.items():
+        others = np.min([e for m, e in away.items() if m != k], 0) if len(away) > 1 else np.full(d.shape, np.inf)
+        new = bare & (d <= reach) & (d < others) & (others <= HOLE_REACH_MM / (spacing * ct.voxel_mm))
+        if not new.any():
+            continue
+        r, c = np.nonzero(new)
+        pad = behind // fine + reach + 1
+        r0, r1, c0, c1 = max(r.min() - pad, 0), min(r.max() + pad, len(xyz) - 1), max(c.min() - pad, 0), min(c.max() + pad, xyz.shape[1] - 1)
+        rows, cols = np.arange(r0, r1 + 1e-6, 1 / fine), np.arange(c0, c1 + 1e-6, 1 / fine)
+        pts, known = _nodes_at(xyz, labels == k, rows, cols)
+        far = distance_transform_edt(~known)
+        solve = ~known & (far <= (reach + 1) * fine) & (distance_transform_edt(~_near(new, r0, c0, known.shape, fine)) <= fine)
+        ring, n = label(solve)
+        touch = np.unique(ring[binary_dilation(known) & solve])
+        solve &= np.isin(ring, touch[touch > 0])
+        known &= far_from(solve) <= behind
+        if not solve.any() or known.sum() < 30:
+            continue
+        try:
+            sheet = adaptive(pts * ct.scale, known, solve, ct) / ct.scale
+        except (ValueError, np.linalg.LinAlgError):
+            continue
+        take = solve[::fine, ::fine] & new[r0 : r1 + 1, c0 : c1 + 1]
+        at = np.nonzero(take)
+        out[at[0] + r0, at[1] + c0] = sheet[at[0] * fine, at[1] * fine]
+    return out
+
+
+HOLE_REACH_MM = 3.8
+
+
+def far_from(mask):
+    return distance_transform_edt(~mask)
+
+
+def _near(new, r0, c0, shape, fine):
+    """The nodes of `new` on the finer grid."""
+    out = np.zeros(shape, bool)
+    r, c = np.nonzero(new)
+    r, c = (r - r0) * fine, (c - c0) * fine
+    ok = (r >= 0) & (c >= 0) & (r < shape[0]) & (c < shape[1])
+    out[r[ok], c[ok]] = True
+    return out
+
+
+def _ragged(xyz, valid, first, step, cols, least, reach):
+    """The mesh behind a ragged edge: every column starts from its own last node, up to `reach` rows further back. Returns
+    the points, where they are, and the number of rows; or nothing where too few columns have `least` rows of mesh."""
+    if cols.min() < 0 or cols.max() > xyz.shape[1] - 1:
+        return None, None, 0
+    rows = first + step * np.arange(-(ROWS + reach) + 1, 1)
+    rows = rows[(rows >= 0) & (rows <= len(xyz) - 1)]
+    if len(rows) < least:
+        return None, None, 0
+    behind, there = _nodes_at(xyz, valid, rows, cols)
+    last = np.where(there.any(0), there[::-1].argmax(0), len(rows))  # empty rows before each column's rim
+    if ((there.sum(0) >= least) & (last <= reach)).mean() < 0.8:
+        return None, None, 0
+    return behind, there, len(rows)
+
+
+def extend(source, edge, centre, side, gap_mm, width_mm, ct, least=ROWS, land=False, hollow=None, way=None):
     """Continue the source mesh over the gap. Returns two sets of far-side points in mesh coordinates:
     where the scan leads, and where a smooth plate leads with no help from the scan.
     It rests on ROWS rows of the mesh behind the edge, or on as many as there are, but no fewer than `least`.
+    land: the far side lies on the same mesh, which may start again later in some columns, as at a ragged hole. There the
+    sheet is followed on to the first mesh: a point left hanging in the hole has no mesh to be measured from.
+    hollow: a list, and the nodes that belong to a piece; the list gets hollow_share() of the way between the pieces.
+    way: a list that holds a distance in mm; it is replaced by the followed line at that distance from the edge.
     """
     if side not in SIDES:
         raise ValueError(f"side must be one of {SIDES}")
@@ -129,12 +223,39 @@ def extend(source, edge, centre, side, gap_mm, width_mm, ct, least=ROWS):
             if there.mean() >= 0.8:
                 break
     else:
-        raise ValueError(f"the source mesh is {'mostly empty' if fits else 'too small'} behind the edge")
+        behind = None
+        if land:
+            behind, there, back = _ragged(xyz, valid, first, sign * step, cols, least, int(LAND_MM / px / per / step))
+        if behind is None:
+            raise ValueError(f"the source mesh is {'mostly empty' if fits else 'too small'} behind the edge")
+    ragged = back > ROWS or (land and there[-1].mean() < 0.5)
+    stop = np.full(len(cols), n - 1)
+    if land:
+        ahead = first + sign * step * np.arange(n, n + int(LAND_MM / px / per / step) + 1)
+        ahead = ahead[(ahead >= 0) & (ahead <= len(xyz) - 1)]
+        if len(ahead):
+            on = _nodes_at(xyz, valid, ahead, cols)[1]
+            if on[0].mean() < 0.9:
+                stop += np.where(on.any(0), on.argmax(0), 0)
+                n = int(stop.max()) + 1
     pts = np.zeros((back + n, len(cols), 3))
     known = np.zeros(pts.shape[:2], bool)
     pts[:back], known[:back] = behind * ct.scale, there
     solve = np.zeros_like(known)
     solve[back:] = True
+    solve[:back] = ~there if ragged else False
     plate = reconstruct(pts, known, solve, None, "plate")
     followed = adaptive(pts, known, solve, ct, plate=plate)
-    return followed[-1] / ct.scale, plate[-1] / ct.scale
+    if hollow is not None:
+        rows = first + sign * step * np.arange(-back + 1, n + 1)
+        inside = (rows >= 0) & (rows <= len(xyz) - 1)
+        bare = np.ones_like(known)
+        out, solid = hollow
+        bare[inside] = ~_nodes_at(xyz, solid.T if side in ("right", "left") else solid, rows[inside], cols)[1]
+        share = hollow_share(followed, known, bare & (np.arange(len(bare))[:, None] <= back + stop), ct)
+        if share is not None:
+            out.append(share)
+    if way:
+        way[0] = followed[back + max(0, int(round(way[0] / gap_mm * n)) - 1)] / ct.scale
+    at = back + stop, np.arange(len(cols))
+    return followed[at] / ct.scale, plate[at] / ct.scale

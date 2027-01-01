@@ -1,6 +1,6 @@
 # `fiberjoin patches`: a folder of separate patches in
 
-**Experimental. It missed the mark set for it:** on natural gaps between separate patches it linked 16 of 110 right pairs (7 of them firmly) and none of 400 wrong ones, of which 140 could be compared. The mark was 33. Most answers are "can't tell". The numbers are in the [README](README.md#experimental-separate-patches).
+**Experimental. It missed the mark set for it:** on natural gaps between separate patches it linked 16 of 110 right pairs (7 of them firmly) and none of 400 wrong ones, of which 140 could be compared. The mark was 33. Most answers are "can't tell". The numbers are in the [README](RESULTS.md#experimental-separate-patches).
 
 `fiberjoin pieces` needs one trace that was cut into pieces. `fiberjoin patches` takes separate patches as they are: each with its own grid, turned, mirrored or with another step.
 

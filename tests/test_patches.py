@@ -318,6 +318,12 @@ def test_pieces_runs_however_the_workers_start(scroll, tmp_path):
 
     first, *others = with_each_start(tmp_path, command, "r.json")
     assert [r["decision"] for r in first] == ["join"] and all(o == first for o in others)
+    # other tools read this report: fields may be added, not renamed or dropped
+    report = json.loads((tmp_path / "spawn/r.json").read_text())
+    assert {"pairs", "groups", "area_cm2", "hole_at_cut"} <= set(report)
+    assert {"pieces", "decision", "tests", "tests_that_match"} <= set(first[0])
+    assert {"source", "target", "side", "size", "edge", "centre", "gap_mm", "verdict", "winner", "confidence", "candidates", "strength", "from_extension_um",
+            "from_trace_um", "same_place", "same", "touches"} <= {k for t in first[0]["tests"] for k in t}
     # with a surface volume at hand the first pool is skipped, and the second has to stand by itself
     ready = str(next(tmp_path.glob("*/work")))
     assert with_each_start(tmp_path, lambda to: [*command(to), "--volume", ready], "r.json", ["spawn"]) == [first]

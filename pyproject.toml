@@ -1,25 +1,27 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "fiberjoin"
-version = "0.8.2"
+version = "0.9.0"
 description = "Match Herculaneum papyrus patches across a gap by their fibre pattern"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = ["numpy", "scipy", "tifffile", "requests", "pillow"]
 
 [project.optional-dependencies]
 compressed = ["numcodecs", "imagecodecs"]
+plymatch = ["torch"]
 test = ["pytest"]
 
 [project.scripts]
 fiberjoin = "fiberjoin.cli:main"
 
 [tool.setuptools]
-packages = ["fiberjoin", "fiberjoin._ppt"]
+packages = ["fiberjoin", "fiberjoin._ppt", "fiberjoin._plymatch"]
 
 [tool.setuptools.package-data]
+"fiberjoin._plymatch" = ["LICENSE", "weights.json", "*.pt"]
 "fiberjoin._ppt" = ["LICENSE", "UPSTREAM_LICENSE.txt"]
