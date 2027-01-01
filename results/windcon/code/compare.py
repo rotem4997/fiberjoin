@@ -29,7 +29,7 @@ def table(R,keys,title):
     print(f"{title:34s} n {n:4d} fj-measurable {sum(x[1] is not None for x in X):4d} | fiberjoin join {sum(F):3d} wrong {sum(F)-sum(Fr):2d} | windcon join {sum(J):3d} wrong {sum(J)-sum(map(bool,Wr)):2d} mixed {sum(v[0]=='mixed' for v in w):2d} | both {sum(a and b for a,b in zip(F,J)):3d} only-fj {sum(a and not b for a,b in zip(F,J)):3d} only-wc {sum(b and not a for a,b in zip(F,J)):3d} either {sum(a or b for a,b in zip(F,J)):3d}")
 if __name__=='__main__':
     R=load([a.split('=') for a in sys.argv[1:]]); K=sorted(R)
-    for name,sets in(('hidden 2 mm',('hidden2',)),('hidden 5 mm',('hidden5',)),('real tears, held out',('tear_held',)),('real tears, development',('tear_dev',))):
+    for name,sets in(('hidden 2 mm',('hidden2',)),('hidden 5 mm',('hidden5',)),('tears, held out',('tear_held',)),('tears, development',('tear_dev',))):
         ks=[k for k in K if k[1] in sets]
         if not ks: continue
         table(R,ks,name)

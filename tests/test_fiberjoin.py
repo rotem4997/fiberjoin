@@ -587,6 +587,8 @@ def test_a_hole_at_the_cut_is_told_from_a_cut():
         assert hole_between(turn(torn), turn(labels), 1, 2, 8) and hole_between(turn(torn), turn(labels), 2, 1, 8)
         assert not hole_between(turn(whole), turn(labels), 1, 2, 8)
     assert not hole_between(torn, labels, 1, 2, 2)  # too far apart to be a pair
+    labels[18:22, :25] = 1  # they touch along more than half of the edge: a hole beside it does not separate them
+    assert not hole_between(labels > 0, labels, 1, 2, 8)
 
 
 def test_a_wrong_path_or_a_broken_list_is_said_plainly(tmp_path):

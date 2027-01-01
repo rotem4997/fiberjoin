@@ -8,8 +8,8 @@ They complement each other: fiberjoin makes fewer mistakes and is nearly the onl
 |---|---|---|---|---|---|
 | hidden gaps, 2 mm | 171 | 75 (1) | 52 (4) | 24 | 99 |
 | hidden gaps, 5 mm | 140 | 18 (0) | 5 (2) | 1 | 20 |
-| real tears, held out | 239 | 17 (0) | 21 (5) | 2 | 31 |
-| real tears, development | 159 | 33 (0) | 17 (2) | 6 | 42 |
+| tears, held out | 239 | 17 (0) | 21 (5) | 2 | 31 |
+| tears, development | 159 | 33 (0) | 17 (2) | 6 | 42 |
 
 Development tears were used to set fiberjoin's rule, so they favour it.
 

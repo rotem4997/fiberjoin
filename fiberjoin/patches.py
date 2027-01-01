@@ -504,7 +504,7 @@ def _pair(job):
         made = prepare(a, b, c, patches, _ALL["middle"], use["voxel_um"], work)
         cfg = (use["voxel_um"], use["level"], use["ct"], use["ct_scale"], use["cache"])
         rivals = [RenderedSegment(n, p, *cfg, str(work / "strips")) for n, p in made["rivals"]]
-        report, links = rejoin(made["trace"], made["pieces"], rivals, *cfg, str(work / "trace.zarr"), 1, patches=True, cover=ON_PATCH, follow_um=FOLLOW_UM)
+        report, links = rejoin(made["trace"], made["pieces"], rivals, *cfg, str(work / "trace.zarr"), 1, patches=True, cover=ON_PATCH, holes=False, follow_um=FOLLOW_UM)
         found = report["pairs"][0] if report["pairs"] else None
         row["answer"], row["why"] = answer(found)
         row.update(decision=found and found["decision"], turned_deg=made["turned_deg"], mirrored=made["mirrored"], off_grid_mm=made["off_grid_mm"])

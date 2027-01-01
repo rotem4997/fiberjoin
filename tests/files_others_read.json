@@ -1,0 +1,557 @@
+{
+"examples/PHerc0139.json": [
+"cache",
+"ct",
+"ct_scale",
+"level",
+"segments",
+"voxel_um"
+],
+"examples/PHerc0172.json": [
+"cache",
+"ct",
+"ct_scale",
+"level",
+"segments",
+"voxel_um"
+],
+"examples/PHerc1667.json": [
+"cache",
+"ct",
+"ct_scale",
+"layer_step",
+"level",
+"segments",
+"voxel_um"
+],
+"examples/tears/PHerc0009B-tears.json": [
+"broken",
+"centre",
+"edge",
+"gap_mm",
+"side",
+"source"
+],
+"examples/tears/PHerc0009B.json": [
+"cache",
+"ct",
+"ct_scale",
+"level",
+"segments",
+"voxel_um"
+],
+"examples/tears/PHerc0139-tears.json": [
+"broken",
+"centre",
+"edge",
+"gap_mm",
+"side",
+"source"
+],
+"examples/tears/PHerc0139.json": [
+"cache",
+"ct",
+"ct_scale",
+"level",
+"segments",
+"voxel_um"
+],
+"examples/tears/PHerc0172-tears.json": [
+"broken",
+"centre",
+"edge",
+"gap_mm",
+"side",
+"source"
+],
+"examples/tears/PHerc0172.json": [
+"cache",
+"ct",
+"ct_scale",
+"level",
+"segments",
+"voxel_um"
+],
+"examples/tears/PHerc1667-tears.json": [
+"broken",
+"centre",
+"edge",
+"gap_mm",
+"side",
+"source"
+],
+"examples/tears/PHerc1667.json": [
+"cache",
+"ct",
+"ct_scale",
+"layer_step",
+"level",
+"segments",
+"voxel_um"
+],
+"results/0.1.0/PHerc0139_2mm.json": [
+"summary",
+"trials"
+],
+"results/0.1.0/PHerc0139_5mm.json": [
+"summary",
+"trials"
+],
+"results/0.1.0/PHerc0172_2mm.json": [
+"summary",
+"trials"
+],
+"results/0.1.0/PHerc0172_5mm.json": [
+"summary",
+"trials"
+],
+"results/0.3.0/README.md": [],
+"results/0.3.0/held_out_not_measured_PHerc0139.json": [
+"summary",
+"trials",
+"unlisted"
+],
+"results/0.3.0/held_out_not_measured_PHerc0172.json": [
+"summary",
+"trials",
+"unlisted"
+],
+"results/0.3.0/held_out_not_measured_PHerc1667.json": [
+"summary",
+"trials",
+"unlisted"
+],
+"results/0.3.0/held_out_tears_PHerc0139.json": [
+"summary",
+"trials"
+],
+"results/0.3.0/held_out_tears_PHerc0172.json": [
+"summary",
+"trials"
+],
+"results/0.3.0/held_out_tears_PHerc1667.json": [
+"summary",
+"trials"
+],
+"results/0.3.0/new_scroll_tears_PHerc0009B.json": [
+"summary",
+"trials",
+"unlisted"
+],
+"results/0.3.0/onesheet_cuts_PHerc0139.json": [
+"2x0.6",
+"2x1",
+"3x1",
+"3x1.5",
+"4x1.5",
+"6x2"
+],
+"results/0.4.0/README.md": [],
+"results/0.4.0/onesheet_cuts_PHerc0139_w024-w035.json": [
+"decision",
+"pieces",
+"tests",
+"trace",
+"turns"
+],
+"results/0.5.0/README.md": [],
+"results/0.5.0/moved_strips_PHerc0139.json": [
+"first",
+"pieces",
+"trace",
+"turns",
+"when_moved"
+],
+"results/0.5.0/onesheet_cuts_PHerc0139_w024-w035.json": [
+"decision",
+"pieces",
+"trace",
+"turns"
+],
+"results/0.5.0/right_and_wrong_cuts_PHerc0139.json": [
+"cut",
+"first",
+"limit",
+"other_wrap",
+"pieces",
+"trace",
+"true_wrap",
+"when_moved",
+"which"
+],
+"results/0.6.0/README.md": [],
+"results/0.6.0/onesheet_cuts_PHerc0139_w024-w035.json": [
+"decision",
+"first",
+"pieces",
+"trace",
+"turns",
+"when_moved"
+],
+"results/0.6.0/right_and_wrong_cuts.json": [
+"answer_0_5_0",
+"answer_0_6_0",
+"answer_trial",
+"cut",
+"other_wrap",
+"pieces",
+"places",
+"scroll",
+"trace",
+"true_wrap",
+"which",
+"wraps_apart_um"
+],
+"results/0.6.0/rule_final_test.txt": [],
+"results/0.6.0/rule_first_test.txt": [],
+"results/0.6.0/rule_second_test.txt": [],
+"results/0.6.0/rule_third_test.txt": [],
+"results/0.7.0/O_0009B.json": [
+"flip",
+"gap_mm",
+"gap_nodes",
+"half",
+"hard",
+"id",
+"jump",
+"node",
+"on",
+"shape",
+"source",
+"tpl",
+"wrong"
+],
+"results/0.7.0/O_0139.json": [
+"flip",
+"gap_mm",
+"gap_nodes",
+"half",
+"hard",
+"id",
+"jump",
+"node",
+"on",
+"shape",
+"source",
+"tpl",
+"wrong"
+],
+"results/0.7.0/O_0172.json": [
+"flip",
+"gap_mm",
+"gap_nodes",
+"half",
+"hard",
+"id",
+"jump",
+"node",
+"on",
+"shape",
+"source",
+"tpl",
+"wrong"
+],
+"results/0.7.0/O_1667.json": [
+"flip",
+"gap_mm",
+"gap_nodes",
+"half",
+"hard",
+"id",
+"jump",
+"node",
+"on",
+"shape",
+"source",
+"tpl",
+"wrong"
+],
+"results/0.7.0/README.md": [],
+"results/0.7.0/T_0009B.json": [
+"flip",
+"gap_mm",
+"gap_nodes",
+"half",
+"hard",
+"id",
+"jump",
+"node",
+"on",
+"shape",
+"source",
+"tpl",
+"wrong"
+],
+"results/0.7.0/T_0139.json": [
+"flip",
+"gap_mm",
+"gap_nodes",
+"half",
+"hard",
+"id",
+"jump",
+"node",
+"on",
+"shape",
+"source",
+"tpl",
+"wrong"
+],
+"results/0.7.0/T_0172.json": [
+"flip",
+"gap_mm",
+"gap_nodes",
+"half",
+"hard",
+"id",
+"jump",
+"node",
+"on",
+"shape",
+"source",
+"tpl",
+"wrong"
+],
+"results/0.7.0/T_1667.json": [
+"flip",
+"gap_mm",
+"gap_nodes",
+"half",
+"hard",
+"id",
+"jump",
+"node",
+"on",
+"shape",
+"source",
+"tpl",
+"wrong"
+],
+"results/0.7.0/answers.jsonl.gz": [
+"answer",
+"gap",
+"hard",
+"hidden",
+"id",
+"kind",
+"on",
+"row",
+"scroll",
+"sep",
+"sep10",
+"set",
+"shape",
+"sizes",
+"source",
+"version"
+],
+"results/0.7.0/failed_before/answers_check_alone.jsonl.gz": [
+"answer",
+"gap",
+"hard",
+"hidden",
+"id",
+"kind",
+"on",
+"row",
+"scroll",
+"sep",
+"sep10",
+"set",
+"shape",
+"sizes",
+"source",
+"version"
+],
+"results/0.7.0/failed_before/score_check_alone.txt": [],
+"results/0.7.0/prodk.py": [],
+"results/0.7.0/score.txt": [],
+"results/0.7.0/score203.py": [],
+"results/0.7.0/templates.npz": [],
+"results/0.7.0/touchk.py": [],
+"results/0.8.0/README.md": [],
+"results/0.8.0/answers.json.gz": [],
+"results/0.8.0/pairs.csv": [
+"pair",
+"group",
+"scroll",
+"truth",
+"piece1_from",
+"piece2_from",
+"touching",
+"gap_mm",
+"mm_behind_cut_1",
+"mm_behind_cut_2",
+"x",
+"y",
+"z",
+"voxel_um",
+"scan",
+"0.7.0",
+"0.7.0 compared",
+"repair",
+"repair compared"
+],
+"results/PHercParis4/RULES-finer-grid.md": [],
+"results/PHercParis4/RULES.md": [],
+"results/PHercParis4/fresh_patches.jsonl.gz": [
+"B",
+"gap",
+"id",
+"kind",
+"r",
+"sec",
+"sep",
+"source"
+],
+"results/PHercParis4/fresh_patches_cuts.json": [
+"B",
+"centre",
+"edge",
+"gap",
+"id",
+"kind",
+"near",
+"sep",
+"source",
+"vert"
+],
+"results/PHercParis4/hidden_gaps_w028-w045.json": [
+"summary",
+"trials",
+"unlisted"
+],
+"results/PHercParis4/hidden_gaps_w046-w058.json": [
+"summary",
+"trials",
+"unlisted"
+],
+"results/PHercParis4/verified_patches.jsonl.gz": [
+"apart",
+"centre",
+"conf",
+"cut",
+"edge",
+"ex",
+"gap",
+"hidden",
+"n",
+"names",
+"right",
+"side",
+"size",
+"source",
+"st",
+"verdict",
+"win",
+"winright"
+],
+"results/comparison/ppt_vs_0.1.0.json": [
+"PHerc0139_2mm",
+"PHerc0139_5mm",
+"PHerc0172_2mm",
+"PHerc0172_5mm"
+],
+"results/fit_PHerc0139_2mm.json": [
+"summary",
+"trials"
+],
+"results/fit_PHerc0139_5mm.json": [
+"summary",
+"trials"
+],
+"results/fit_PHerc0172_2mm.json": [
+"summary",
+"trials"
+],
+"results/fit_PHerc0172_5mm.json": [
+"summary",
+"trials"
+],
+"results/fresh_PHerc0139_2mm.json": [
+"summary",
+"trials"
+],
+"results/fresh_PHerc0139_5mm.json": [
+"summary",
+"trials"
+],
+"results/fresh_PHerc0172_2mm.json": [
+"summary",
+"trials"
+],
+"results/fresh_PHerc0172_5mm.json": [
+"summary",
+"trials"
+],
+"results/fresh_PHerc1667_2mm.json": [
+"summary",
+"trials"
+],
+"results/fresh_PHerc1667_5mm.json": [
+"summary",
+"trials"
+],
+"results/real_tears.json": [
+"broken",
+"centre",
+"edge",
+"from_extension_um",
+"from_truth_um",
+"gap_mm",
+"scroll",
+"side",
+"skipped",
+"source",
+"strength"
+],
+"results/weak-fibres/README.md": [],
+"results/weak-fibres/places.json": [
+"centre",
+"d",
+"edge",
+"gap_mm",
+"i",
+"kind",
+"names",
+"ok",
+"own",
+"same",
+"set",
+"side",
+"skip",
+"source",
+"strip",
+"verdict",
+"z",
+"z1"
+],
+"results/weak-fibres/rule.txt": [],
+"results/windcon/README.md": [],
+"results/windcon/code/LICENSE-windcon": [],
+"results/windcon/code/cases.py": [],
+"results/windcon/code/check_fast.py": [],
+"results/windcon/code/common.py": [],
+"results/windcon/code/compare.py": [],
+"results/windcon/code/cuts_cmp.py": [],
+"results/windcon/code/extcheck.py": [],
+"results/windcon/code/fast.py": [],
+"results/windcon/code/label.py": [],
+"results/windcon/code/need.py": [],
+"results/windcon/code/pieces54.py": [],
+"results/windcon/code/score2.py": [],
+"results/windcon/code/trace.py": [],
+"results/windcon/places.json": [
+"centre",
+"edge",
+"fiberjoin",
+"gap_mm",
+"right_wraps",
+"scroll",
+"side",
+"source",
+"test",
+"windcon",
+"windcon_chains"
+]
+}

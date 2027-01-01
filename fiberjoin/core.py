@@ -222,9 +222,9 @@ def rank(scores, chance, p=Params()):
 
 
 # How much the fibre score counts, how much the distance counts, and the bar an answer must pass against "none of
-# these". Fitted by fit_weights() on hidden gaps in PHerc. 139 and 172; see README.
+# these". Fitted by fit_weights() on hidden gaps in PHerc. 139 and 172; see RESULTS.md.
 WEIGHTS = (0.973, 1.866, -7.716)
-# The same for the average of both readings, fitted on 401 gaps and tears in four scrolls; see README.
+# The same for the average of both readings, fitted on 401 gaps and tears in four scrolls; see RESULTS.md.
 WEIGHTS_TWO = (1.095, 1.746, -7.86)
 SAME_UM = 47.0  # two surfaces closer than this cannot be told apart
 TOUCH_UM = 15.0  # and closer than this, about two voxels, they lie on each other
