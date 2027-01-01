@@ -31,9 +31,22 @@ Of 24 right pairs at ragged cuts 0.9.0 linked 21 (16 by `join`), 0.8.2 13 (12) a
 
 Not shown: natural tears, other scrolls, whole unrollings. The test was run by us with a draft of 0.9.0 that also held a new rule for missing papyrus. **That rule missed its check** (1 wrong link in 93 where 0.8.2 had none, and 25 right `join`s of 98 against 30) and was taken out. With the version released here one more of the 75 is a `join`, 49; the other counts are the same.
 
-**Only on meshes like those tested.** They have a node every 0.158 mm. The released meshes of PHerc1667 have one every 0.05 mm. At 29 places there, used before, large pieces, 0.8.2 linked 1 of 29 right pairs, none of 29 wrong ones and none of 29 slips; the new rule 7, 0 and 3, the slips all as `likely` (at 18 of the 29 the trace changed sheet all at once, right before the cut). So it is used only where the nodes lie 0.150 to 0.159 or 0.178 to 0.190 mm apart, as in PHerc0172, where it was tested, and PHerc0139, which was used in development only; elsewhere the answers are those of 0.8.2.
+**Only on meshes like those tested.** They have a node every 0.158 mm. The released meshes of PHerc1667 have one every 0.05 mm. There the new rule has no valid test yet, see the [correction](#correction-pherc1667-1-january-2027). So it is used only where the nodes lie 0.150 to 0.159 or 0.178 to 0.190 mm apart, as in PHerc0172, where it was tested, and PHerc0139, which was used in development only; elsewhere the answers are those of 0.8.2.
 
 Small whole pieces, 30 right and 30 wrong pairs at places used before: 12 and 0 linked in both versions.
+
+### Correction, PHerc1667, 1 January 2027
+
+Up to today this page said that at 29 places in PHerc1667 the new rule linked 7 right pairs against 1 in 0.8.2, and 3 slipped traces against none. **We withdraw these figures.** The released outer wraps of PHerc1667 (w034 and on) run on beyond the scroll, where the masked scan is 0. At 21 of the 29 places more than half of the square of 6 mm around the cut lies in that. There is no papyrus there to judge by, and we had not looked. So they don't show that the rule is worse on dense meshes, nor that it is better. The program is unchanged: on such meshes it answers as 0.8.2.
+
+Then we looked at the places of the other tests of 0.9.0 and of the 0.8.0 test in the same way. In the test of large pieces there are none, not even places more than 5% outside. In the other two, 1 of 157 and 7 of 300 places are more than half outside, and 3 of 157 and 26 of 300 more than 5%. Without them:
+
+| | as published | without places more than half outside | without places more than 5% outside |
+|---|---|---|---|
+| 0.9.0, holes in the mesh, right / wrong | 50 of 157 / 0 of 157 | 50 of 156 / 0 of 156 | 48 of 154 / 0 of 154 |
+| 0.8.0, small pieces, right / wrong | 156 of 300 / 1 of 300 | 156 of 293 / 1 of 293 | 149 of 274 / 1 of 276 |
+
+The tables on this page keep the published counts. Tests before 0.8.0 that include PHerc1667 were not all looked at again. **If you use 0.9.0 on a trace that leaves the scroll, don't rely on a link there.** `gap_without_papyrus` usually reads 0 there, so it gives no warning.
 
 ### 0.9.0: holes in the mesh
 
